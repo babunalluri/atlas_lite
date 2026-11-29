@@ -362,3 +362,12 @@ def test_full_mode_tick_parses_oi_day_high() -> None:
     quote_payload = struct.pack(">HH", 1, 44) + bytes(quote_pkt)
     quote_ticks = parse_binary_ticks(quote_payload)
     assert "oi_day_high" not in quote_ticks[0]
+
+
+def test_eod_iv_is_taken_before_the_closing_auction_freeze() -> None:
+    day = datetime(2026, 12, 1, 15, 0, tzinfo=IST)
+    at = lambda h, m: day.replace(hour=h, minute=m)
+    assert should_record_eod_iv(at(15, 9)) is False
+    assert should_record_eod_iv(at(15, 10)) is True and should_record_eod_iv(at(15, 14)) is True
+    assert should_record_eod_iv(at(15, 15)) is False and should_record_eod_iv(at(15, 25)) is False  # index frozen
+    assert should_record_eod_iv(at(15, 31)) is True  # missed the window: after the close is published

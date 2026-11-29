@@ -28,7 +28,12 @@ IVP_MIN_SAMPLES = 5
 IVP_MAX_DAYS = 252
 IVP_FETCH_CALENDAR_DAYS = 400
 IV_PROXY_SYMBOL = "NSE:INDIA VIX"
-EOD_IV_RECORD_AFTER = time(15, 25)
+EOD_IV_RECORD_AFTER = time(15, 25)  # until Jul 2026; kept for reference
+# Since NSE's closing auction (3 Aug 2026) the NIFTY index stops updating from ~15:15 to ~15:28 while options keep
+# trading, so an IV read after 15:15 pairs live option prices with a frozen index (IV - VIX spread doubled Aug-Nov:
+# 1.39 -> 2.79 vol pts). The EOD sample is now taken 15:10-15:14, or after 15:31 if that window was missed.
+EOD_IV_WINDOW = (time(15, 10), time(15, 15))
+EOD_IV_LATE_AFTER = time(15, 31)
 FO_BHAV_CACHE = "fo_bhav"
 
 
@@ -313,7 +318,8 @@ def should_record_eod_iv(now: datetime | None = None) -> bool:
     now = now or datetime.now(IST)
     if now.weekday() >= 5:
         return False
-    return now.time() >= EOD_IV_RECORD_AFTER
+    t = now.time()
+    return EOD_IV_WINDOW[0] <= t < EOD_IV_WINDOW[1] or t >= EOD_IV_LATE_AFTER
 
 
 def prune_weekend_iv_samples(data_dir: Path, symbol: str = NIFTY_SYMBOL) -> int:
@@ -485,7 +491,7 @@ async def record_eod_atm_iv_if_due(
     *,
     now: datetime | None = None,
 ) -> bool:
-    """Append today's EOD ATM greeks IV once per IST day after 15:25."""
+    """Append today's EOD ATM greeks IV once per IST day: 15:10-15:14 (before the closing-auction freeze), else after 15:31."""
     now = now or datetime.now(IST)
     if not should_record_eod_iv(now):
         return False
