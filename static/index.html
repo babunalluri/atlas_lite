@@ -2518,6 +2518,9 @@
           <article class="book-card" data-src="stretchLine" data-title="14:00 stretch watch · no LLM">
             <div class="history-detail book-src" id="stretchLine">14:00 stretch watch · no LLM: —</div>
           </article>
+          <article class="book-card" data-src="stretch060Line" data-title="14:00 stretch 0.6% → 15:10 · ATM · no LLM">
+            <div class="history-detail book-src" id="stretch060Line">14:00 stretch 0.6% → 15:10 · ATM · no LLM: —</div>
+          </article>
           <article class="book-card" data-src="llmV2Line" data-title="LLM Buy V2 · Sonnet 5.5">
             <label class="live-switch" for="llmV2PaperToggle" title="LLM Buy V2 on/off: on = Claude Sonnet 5.5 is asked a few times a day and paper trades are recorded (uses LLM credit, about $0.10 a day); off = no LLM calls, no trades, an open paper trade is sold. Paper only, never real orders. Stays as set across days.">
               <input type="checkbox" class="switch-input" id="llmV2PaperToggle" checked />
@@ -7130,14 +7133,15 @@
     }
 
     // 14:00 stretch watch book: follow a >= 0.75% morning into the last hour with an ITM option (paper only).
-    function renderStretch(g) {
-      const line = document.getElementById("stretchLine");
+    // Also draws the 0.6% -> 15:10 ATM variant (same code, its own card).
+    function renderStretch(g, lineId = "stretchLine", defName = "14:00 stretch watch · no LLM", envName = "ATLAS_LITE_PAPER_STRETCH") {
+      const line = document.getElementById(lineId);
       if (!line) return;
-      const name = g.name || "14:00 stretch watch · no LLM";
-      if (!g.enabled) { line.textContent = `${name} · off (ATLAS_LITE_PAPER_STRETCH=0)`; return; }
+      const name = g.name || defName;
+      if (!g.enabled) { line.textContent = `${name} · off (${envName}=0)`; return; }
       const p = g.position, s = g.last_signal;
       const sig = s ? `NIFTY ${s.move_pct > 0 ? "+" : ""}${s.move_pct}% from the open at 14:00` : "signal at 14:01";
-      const head = p ? `holding ${String(p.leg || "").toUpperCase()} ${p.strike} @ ${p.fill} · exit 15:00 · open PnL ${p.open_pnl ?? "—"}` : "FLAT";
+      const head = p ? `holding ${String(p.leg || "").toUpperCase()} ${p.strike} @ ${p.fill} · exit ${g.exit_at || "15:00"} · open PnL ${p.open_pnl ?? "—"}` : "FLAT";
       line.textContent = `${name} · ${head} · ${sig} · today: ${g.trades_today ?? 0} trades, PnL ${g.realized_today ?? 0}`;
     }
 
@@ -7485,6 +7489,7 @@
         renderModelVote(paper.model_vote || {});
         renderUsFade(paper.us_fade || {});
         renderStretch(paper.stretch_1400 || {});
+        renderStretch(paper.stretch_060_1510 || {}, "stretch060Line", "14:00 stretch 0.6% → 15:10 · ATM · no LLM", "ATLAS_LITE_PAPER_STRETCH_060");
         renderLlmV2(paper.llm_buy_v2 || {});
         loadLlmBuyerPaper();
         loadLlmBuyerLive();
@@ -7988,7 +7993,7 @@
     // ---- paper positions on the option chain and the chart (display only) ----
     // One selector filters both: "off", "all" or a single book. Kept light: small triangles, P&L only on exits.
     const PAPER_SHORT = {
-      llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", us_fade: "USfade", stretch_1400: "14stretch", llm_buy_v2: "LLMv2", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
+      llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", us_fade: "USfade", stretch_1400: "14stretch", stretch_060_1510: "Str0.6", llm_buy_v2: "LLMv2", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
       expiry_day_straddle: "ExpDay", sensex_expiry_day_strangle: "SX", sensex_expiry_day_straddle: "SXstr",
       daily_strangle_05: "D0.5%", daily_premium50: "D₹50",
     };

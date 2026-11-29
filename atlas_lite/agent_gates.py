@@ -72,6 +72,7 @@ KNOWN_BOOKS = (
     "model_vote",
     "us_fade",
     "stretch_1400",
+    "stretch_060_1510",
     "llm_buy_v2",
     "daily_strangle_05",
     "daily_premium50",

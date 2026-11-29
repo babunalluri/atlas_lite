@@ -100,7 +100,14 @@ from atlas_lite.paper_expiry_sell import (
 from atlas_lite.paper_g2t10 import PaperG2T10  # retired 25 Nov 2026; the type stays for the dead-safe paths
 from atlas_lite.paper_model_vote import LEDGER_NAME as MODEL_VOTE_LEDGER, PaperModelVote, paper_model_vote_enabled
 from atlas_lite.paper_us_fade import LEDGER_NAME as US_FADE_LEDGER, PaperUsFade, paper_us_fade_enabled
-from atlas_lite.paper_stretch import LEDGER_NAME as STRETCH_LEDGER, PaperStretch, paper_stretch_enabled
+from atlas_lite.paper_stretch import (
+    LEDGER_NAME as STRETCH_LEDGER,
+    LEDGER_NAME_060 as STRETCH_060_LEDGER,
+    PaperStretch,
+    PaperStretch060,
+    paper_stretch_060_enabled,
+    paper_stretch_enabled,
+)
 from atlas_lite.paper_llm_buy_v2 import (
     LEDGER_NAME as LLM_BUY_V2_LEDGER,
     PAPER_FLAG_NAME as LLM_BUY_V2_PAPER_FLAG,
@@ -279,7 +286,7 @@ def _num(v: Any) -> float | None:
 
 # Short labels for the chain tags and chart markers (paper books that hold options).
 MARK_LABELS: dict[str, str] = {
-    "llm_buyer": "LLM", "g2t10": "G2T10", "model_vote": "Vote", "us_fade": "US-fade", "stretch_1400": "14:00 stretch", "llm_buy_v2": "LLM V2", "expiry_eve_strangle_1pct": "Eve ±1%", "expiry_eve_strangle": "Eve ±0.5%",
+    "llm_buyer": "LLM", "g2t10": "G2T10", "model_vote": "Vote", "us_fade": "US-fade", "stretch_1400": "14:00 stretch", "stretch_060_1510": "Stretch 0.6%", "llm_buy_v2": "LLM V2", "expiry_eve_strangle_1pct": "Eve ±1%", "expiry_eve_strangle": "Eve ±0.5%",
     "expiry_day_straddle": "Exp-day straddle", "sensex_expiry_day_strangle": "SX exp-day ±0.5%",
     "sensex_expiry_day_straddle": "SX exp-day straddle", "daily_strangle_05": "Daily ±0.5%",
     "daily_premium50": "Daily ₹50",
@@ -519,6 +526,12 @@ PAPER_BOOK_GATES: dict[str, tuple[str, str]] = {
         "that way · paper watch book (lead: NIFTY +13.9 / +14.6 pts to 15:00 in 2019–23 / 2024–26; ~break-even on 20 real days)",
         "exit 15:00 · no stop · one trade a day · entries 14:01–14:05 only",
     ),
+    "stretch_060_1510": (
+        "14:01 · no LLM · NIFTY >= ±0.6% from the 09:15 open at 14:00 → buy 1 lot of the ATM option that way · paper watch "
+        "book (29 Nov 1,000-rule test's most stable cell: +8.5 / +8.0 / +7.0 option pts a trade in 2019–22 / 2023–24 / 2025–26, "
+        "picked from 1,000 tries)",
+        "exit 15:10 · no stop · one trade a day · entries 14:01–14:05 only",
+    ),
     "llm_buy_v2": (
         "asks Claude Sonnet 5.5 at 09:30, 10:00, 10:45, 11:30, 12:30, 13:30, 14:01 and on setups (opening-range break, new "
         "day high/low, 0.75% stretch, gap fill, VIX jump), max 14 asks a day · it names the day type, a thesis, the NIFTY "
@@ -617,6 +630,7 @@ class FeedEngine:
     _paper_model_vote: PaperModelVote | None = field(default=None, repr=False)
     _paper_us_fade: PaperUsFade | None = field(default=None, repr=False)
     _paper_stretch: PaperStretch | None = field(default=None, repr=False)
+    _paper_stretch_060: PaperStretch060 | None = field(default=None, repr=False)
     _paper_llm_buy_v2: PaperLlmBuyV2 | None = field(default=None, repr=False)
     # Previous day's NIFTY open interest, for the dealer-gamma reading Scalper v3 logs.
     _gamma_oi: GammaOi | None = field(default=None, repr=False)
@@ -943,6 +957,9 @@ class FeedEngine:
             self._paper_us_fade = PaperUsFade(path=self.data_dir / US_FADE_LEDGER, lot_size=self._nifty_option_lot())
         if paper_stretch_enabled():  # operator's call 28 Nov 2026: paper watch book, never live
             self._paper_stretch = PaperStretch(path=self.data_dir / STRETCH_LEDGER, lot_size=self._nifty_option_lot())
+        if paper_stretch_060_enabled():  # operator's call 29 Nov 2026: paper watch book, never live
+            self._paper_stretch_060 = PaperStretch060(path=self.data_dir / STRETCH_060_LEDGER,
+                                                      lot_size=self._nifty_option_lot())
         if paper_llm_buy_v2_enabled():  # operator's call 28 Nov 2026: a fresh LLM buyer, paper only, never live
             from atlas_lite.day_live_flag import OnOffFlag as _V2Flag
 
@@ -1069,6 +1086,8 @@ class FeedEngine:
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_us_fade)))
         if self._paper_stretch is not None:  # same loop and feed (today's 1-minute bars, ATM symbols)
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_stretch)))
+        if self._paper_stretch_060 is not None:
+            self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_stretch_060)))
         if self._paper_llm_buy_v2 is not None:  # same loop and feed, plus yesterday's OHLC; the LLM call runs in a thread
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_llm_buy_v2)))
         if self._agent is not None:
@@ -2179,7 +2198,7 @@ class FeedEngine:
         if llm is not None and llm.position is not None:
             out.append((llm.position.symbol, int(llm.position.strike or 0)))
         for g2 in (self._paper_g2t10, self._paper_model_vote, self._paper_us_fade, self._paper_stretch,
-                   self._paper_llm_buy_v2):
+                   self._paper_stretch_060, self._paper_llm_buy_v2):
             if g2 is not None and isinstance(g2.position, dict) and g2.position.get("symbol"):
                 out.append((str(g2.position["symbol"]), int(g2.position.get("strike") or 0)))
         return out
@@ -4082,7 +4101,7 @@ class FeedEngine:
                 add_leg("llm_buyer", pos.symbol, pos.strike, pos.leg.upper(), "B", pos.fill)
         for key, g2 in (("g2t10", self._paper_g2t10), ("model_vote", self._paper_model_vote),
                         ("us_fade", self._paper_us_fade), ("stretch_1400", self._paper_stretch),
-                        ("llm_buy_v2", self._paper_llm_buy_v2)):
+                        ("stretch_060_1510", self._paper_stretch_060), ("llm_buy_v2", self._paper_llm_buy_v2)):
             if g2 is None:
                 continue
             books[key] = "nifty"
@@ -4106,6 +4125,8 @@ class FeedEngine:
             files["us_fade"] = self._paper_us_fade.path
         if self._paper_stretch is not None:
             files["stretch_1400"] = self._paper_stretch.path
+        if self._paper_stretch_060 is not None:
+            files["stretch_060_1510"] = self._paper_stretch_060.path
         if self._paper_llm_buy_v2 is not None:
             files["llm_buy_v2"] = self._paper_llm_buy_v2.path
         for name, path in files.items():
@@ -4377,6 +4398,12 @@ class FeedEngine:
             if self._paper_stretch is not None
             else {"ok": True, "mode": "paper", "enabled": False, "live_orders": False, "book": "stretch_1400",
                   "name": "14:00 stretch watch · no LLM"}
+        )
+        body["stretch_060_1510"] = (
+            self._paper_stretch_060.snapshot(self.book)
+            if self._paper_stretch_060 is not None
+            else {"ok": True, "mode": "paper", "enabled": False, "live_orders": False, "book": "stretch_060_1510",
+                  "name": "14:00 stretch 0.6% → 15:10 · ATM · no LLM"}
         )
         body["llm_buy_v2"] = (
             self._paper_llm_buy_v2.snapshot(self.book)

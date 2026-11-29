@@ -97,3 +97,22 @@ def test_restart_restores_the_open_trade_and_exits_at_1500(tmp_path: Path) -> No
     assert again.position is not None and again.position["symbol"] == CE_ITM
     assert again.on_frame(now=t("14:59"), feed=feed(0.9), book=Book()) is None
     assert again.on_frame(now=t("15:00"), feed={}, book=Book())["reason"] == "exit_1500"
+
+
+def test_060_book_buys_the_atm_option_at_06pct_and_exits_1510(tmp_path: Path) -> None:
+    from atlas_lite.paper_stretch import PaperStretch060
+    b = PaperStretch060(path=tmp_path / "s6.jsonl")
+    assert b.strategy == "stretch_060_1510"
+    ev = b.on_frame(now=t("14:01"), feed=feed(0.65), book=Book())
+    assert ev and ev["leg"] == "ce" and ev["symbol"] == CE and ev["strike"] == ATM and ev["fill"] == 100.5
+    assert "ATM" in ev["reason"]
+    assert b.on_frame(now=t("15:00"), feed={}, book=Book()) is None  # still holding at 15:00
+    ev = b.on_frame(now=t("15:10"), feed={}, book=Book({CE: 110.0}))
+    assert ev and ev["reason"] == "exit_1510" and ev["exit"] == 109.5
+    q = PaperStretch060(path=tmp_path / "q6.jsonl")
+    assert q.on_frame(now=t("14:01"), feed=feed(-0.55), book=Book()) is None
+    assert "needs +-0.6%" in ledger(q)[-1]["reason"]
+    p = PaperStretch060(path=tmp_path / "p6.jsonl")
+    assert p.on_frame(now=t("14:01"), feed=feed(-0.7), book=Book())["symbol"] == PE
+    assert p.snapshot(None)["exit_at"] == "15:10"
+    assert itm_symbol(CE, ATM, "ce", 0) == (CE, ATM)
