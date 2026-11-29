@@ -318,3 +318,22 @@ def test_enqueue_depth_tick_per_leg() -> None:
     assert queued["buy_qty"] == 150.0
     assert len(queued["buy"]) >= 1
     assert queued["exch_ts"] == 1_725_000_000
+
+
+def test_depth_watch_includes_the_nifty_future() -> None:
+    from datetime import date
+    from types import SimpleNamespace
+
+    from atlas_lite.feed_engine import FeedEngine
+    from atlas_lite.instruments import IndexOptionUniverse
+
+    u = IndexOptionUniverse(name="NIFTY", fut_symbol="NFO:NIFTY26DECFUT", fut_token=1, expiry=date(2026, 12, 1),
+                            prefix="NIFTY26D01", exchange="NFO", fut_expiry=date(2026, 12, 29))
+    nb = SimpleNamespace(enabled=True, universe=u, atm=SimpleNamespace(strike=25600))
+    fake = SimpleNamespace(notebooks={"nifty": nb}, _held_option_symbols=lambda: [], _depth_watch=set(),
+                           _depth_leg_rev={}, _depth_leg_meta={})
+    FeedEngine._sync_depth_watch(fake)
+    assert "NFO:NIFTY26DECFUT" in fake._depth_watch
+    m = fake._depth_leg_meta["NFO:NIFTY26DECFUT"]
+    assert m["key"] == "fut" and m["expiry"] == "2026-12-29" and m["strike"] == 0
+    assert len(fake._depth_watch) == 7  # 6 ATM+-1 legs + the future

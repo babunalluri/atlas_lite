@@ -2180,6 +2180,15 @@ class FeedEngine:
                 watch.add(sym)
                 meta[sym] = {"key": "held", "index": "nifty", "strike": strike, "atm": int(nifty.atm.strike),
                              "step": int(nifty.universe.strike_step), "expiry": nifty.universe.expiry.isoformat()}
+        # The current NIFTY future too (operator's call, 29 Nov 2026): futures bid/ask at the same moments as the option
+        # quotes, so conversion / reversal (synthetic vs real future) can be measured exactly. Leg "fut", strike 0.
+        if nifty and nifty.universe and nifty.atm and nifty.universe.fut_symbol:
+            fs = nifty.universe.fut_symbol
+            if fs not in watch:
+                watch.add(fs)
+                fexp = nifty.universe.fut_expiry or nifty.universe.expiry
+                meta[fs] = {"key": "fut", "index": "nifty", "strike": 0, "atm": int(nifty.atm.strike),
+                            "step": int(nifty.universe.strike_step), "expiry": fexp.isoformat()}
         if watch != self._depth_watch:
             self._depth_leg_rev.clear()
         self._depth_watch = watch
