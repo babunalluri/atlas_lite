@@ -204,3 +204,20 @@ def test_trailing_sl_survives_a_restart(tmp_path: Path) -> None:
     third = PaperModelVote(path=tmp_path / "v.jsonl", models=FixedVote("ce"))  # type: ignore[arg-type]
     assert third.on_frame(now=t("10:20"), feed=feed_at("10:20", 25000.0), book=Book()) is None  # still flat today
     assert third.trail_done is not None and third.position is None
+
+
+def test_hurdle_check_skips_a_buy_the_market_rarely_pays_for(tmp_path: Path) -> None:
+    # far expiry, cheap decay: the 60-min break-even is small and often reached -> buys, hurdle logged
+    ok = PaperModelVote(path=tmp_path / "ok.jsonl", models=FixedVote("ce"))  # type: ignore[arg-type]
+    f = {**feed("11:01"), "expiry": "2026-11-24"}
+    ev = ok.on_frame(now=t("11:01"), feed=f, book=Book())
+    assert ev and ev["event"] == "open" and ev["hurdle"]["horizon_min"] == 60 and ev["hurdle"]["share"] >= 0.30
+    # expiry afternoon with a rich option: decay alone needs a big move, rarely seen -> no buy, the vote line says why
+    no = PaperModelVote(path=tmp_path / "no.jsonl", models=FixedVote("ce"))  # type: ignore[arg-type]
+    f = {**feed("14:01"), "expiry": DAY}
+    assert no.on_frame(now=t("14:01"), feed=f, book=Book(ce=150.0, pe=150.0)) is None and no.position is None
+    action = ledger(no, votes=True)[-1]["action"]
+    assert action.startswith("signal, not filled (hurdle: needs") and "min 30%" in action
+    # no expiry in the feed: the check cannot run and never blocks
+    free = PaperModelVote(path=tmp_path / "free.jsonl", models=FixedVote("pe"))  # type: ignore[arg-type]
+    assert free.on_frame(now=t("14:01"), feed=feed("14:01"), book=Book(ce=150.0, pe=150.0))["event"] == "open"

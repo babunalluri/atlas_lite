@@ -30,6 +30,9 @@ a day, +0.2 NIFTY points a trade, t 0.2, vs 3.6 a day, +1.7 points every 5 minut
   NIFTY gives back TRAIL_GIVEBACK of its best move (close reason 'trail_stop'), and the book stays flat for the rest of
   the day. Offline (scratchpad vote_trail2.py) the only trail no worse in both 2025 and 2026 (Rs -304 / -327 a day vs
   -314 / -540); on the 46 recorded days 24 Sep-26 Nov (replay_summary.py) -Rs 7,248 vs -Rs 17,233 without it.
+- Hurdle check (operator's call, 29 Nov 2026): a buy (new or reverse) is skipped when NIFTY ended at least the
+  break-even move (spread + charges + decay over the next 60 min, LLM Buy V2's hurdle_block) in one direction on fewer
+  than HURDLE_MIN_SHARE of 2024-26 checks at that part of the day. Every open logs its hurdle; a skipped buy says why.
 """
 
 from __future__ import annotations
@@ -61,6 +64,13 @@ MODEL_FILE = Path(__file__).with_name("model_vote_buyer.json")
 # top 20% (0.0288). Option-priced 2025 / 2026: -Rs 167 / -205 a day vs -340 / -289; 46 recorded days with real bid/ask
 # and the trailing SL: +Rs 29,563 vs -Rs 7,248 (t 0.9, not significant; scratchpad vote_aggr.py, replays_c10).
 ENTRY_CONF_CUT = 0.0370
+# Hurdle check (operator's call, 29 Nov 2026): before a buy, the NIFTY points needed your way to break even over the
+# next 60 min (spread + Rs 66 charges + decay; LLM Buy V2's hurdle_block) and how often NIFTY ended that far one way at
+# this part of the day in 2024-26. A buy is skipped when that share is below HURDLE_MIN_SHARE (None = check off).
+HURDLE_MIN_SHARE: float | None = 0.30  # replay, 46 recorded days with real bid/ask (scratchpad run_hurdle_replays.py):
+# off +Rs 29,563 (57 trades) / 0.25 +29,847 (56) / 0.30 +35,694 (54) / 0.35 +24,703 (48): it binds on few trades,
+# so the difference is noise-level; 0.30 was the middle of the three cuts named before the run (and the best of them).
+HURDLE_HORIZON_MIN = 60
 
 
 def paper_model_vote_enabled() -> bool:
@@ -151,6 +161,8 @@ class PaperModelVote(PaperG2T10):
     trail: dict[str, Any] | None = None  # trailing SL of the open trade
     trail_done: dict[str, Any] | None = None  # today's trailing-SL sale (the book is flat for the rest of the day)
     trail_day: str = ""
+    hurdle_min_share: float | None = HURDLE_MIN_SHARE
+    last_hurdle: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -303,12 +315,18 @@ class PaperModelVote(PaperG2T10):
         if not px:
             self.last_reject = "no_quote"
             return None
+        hurdle = self._hurdle(now, feed, book, nifty)
+        if hurdle is not None and self.hurdle_min_share is not None and hurdle["share"] is not None \
+                and hurdle["share"] < self.hurdle_min_share:
+            self.last_reject = (f"hurdle: needs {hurdle['nifty_pts']} NIFTY pts in {hurdle['horizon_min']} min, reached on "
+                                f"{hurdle['share']:.0%} of past checks (min {self.hurdle_min_share:.0%})")
+            return None
         qty = int(self.lot_size)
         side = "UP" if leg == "ce" else "DOWN"
         ev = self._append({"event": "open", "ts": now.isoformat(), "day": self.day, "leg": leg, "symbol": symbol,
                            "strike": strike, "qty": qty, "fill": round(px, 2), "entry": round(px, 2), "side": "long",
                            "scores": v["scores"], "confidence": v["confidence"],
-                           "nifty": round(nifty, 2) if nifty is not None else None,
+                           "nifty": round(nifty, 2) if nifty is not None else None, "hurdle": hurdle,
                            "reason": f"3 models agree {side}, confidence {v['confidence']:+.4f} (needs ±{v['needed']:.4f})"})
         if ev is None:
             return None
@@ -319,6 +337,32 @@ class PaperModelVote(PaperG2T10):
                       if nifty is not None and self.trail_done is None else None)
         self.last_reject = None
         return ev
+
+    def _hurdle(self, now: datetime, feed: dict[str, Any], book: QuoteSource, nifty: float | None) -> dict[str, Any] | None:
+        """Break-even NIFTY points over the next hour and how often NIFTY got that far one way (None if unknown)."""
+        try:
+            from atlas_lite.metrics import quote_bid
+            from atlas_lite.paper_llm_buy_v2 import hurdle_block, load_history
+            exp = str(feed.get("expiry") or "")[:10]
+            if not exp or not nifty:
+                return None
+            mte = (datetime.fromisoformat(f"{exp}T15:30:00").replace(tzinfo=now.tzinfo) - now).total_seconds() / 60
+            hm = now.strftime("%H:%M")
+            left = min(HURDLE_HORIZON_MIN, _mins(EXIT_AT) - _mins(hm))
+            q = {leg: (self._buy_px(book, str(feed.get(f"{leg}_symbol"))), quote_bid(book.get(str(feed.get(f"{leg}_symbol")))))
+                 for leg in ("ce", "pe") if feed.get(f"{leg}_symbol")}
+            if not hasattr(self, "_history"):
+                self._history = load_history()
+            h = hurdle_block(self._history, hm, float(nifty), q.get("ce", (None, None)), q.get("pe", (None, None)), mte, left)
+            rows = h.get("by_horizon") or []
+            if not rows:
+                return None
+            r = rows[-1]
+            self.last_hurdle = {"horizon_min": r["horizon_min"], "nifty_pts": r["nifty_pts_needed_your_way"],
+                                "share": r["share_moved_that_far_your_way"]}
+            return self.last_hurdle
+        except Exception:  # noqa: BLE001 - the check never blocks a trade by crashing
+            return None
 
     def snapshot(self, book: QuoteSource | None = None) -> dict[str, Any]:
         snap = super().snapshot(book)
@@ -334,8 +378,12 @@ class PaperModelVote(PaperG2T10):
                          "done": ({k: self.trail_done.get(k) for k in ("ts", "leg", "exit", "pnl", "best_move", "move")}
                                   if self.trail_done else None)}
         snap["models"] = self.models.version if self.models else None
+        snap["last_hurdle"] = self.last_hurdle
         snap["window"] = (f"votes every minute on the {FIRST_BAR}-{LAST_BAR} candles · 1 lot ATM CE/PE when all 3 models "
-                          f"agree and are confident (top 10%, ±{ENTRY_CONF_CUT}) · sold (and reversed) on a confident opposite vote · trailing SL from "
+                          f"agree and are confident (top 10%, ±{ENTRY_CONF_CUT})"
+                          + (f", skipped if the 60-min break-even move was reached on < {self.hurdle_min_share:.0%} of past checks"
+                             if self.hurdle_min_share is not None else "")
+                          + f" · sold (and reversed) on a confident opposite vote · trailing SL from "
                           f"+{TRAIL_ARM_PTS:.0f} NIFTY pts, sold after giving back half, then flat for the day · else {EXIT_AT}")
         return snap
 
