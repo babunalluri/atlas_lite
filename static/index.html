@@ -2518,6 +2518,9 @@
           <article class="book-card" data-src="stretchLine" data-title="14:00 stretch watch · no LLM">
             <div class="history-detail book-src" id="stretchLine">14:00 stretch watch · no LLM: —</div>
           </article>
+          <article class="book-card" data-src="chainScalpLine" data-title="Chain-mispricing scalp · research · paper">
+            <div class="history-detail book-src" id="chainScalpLine">Chain-mispricing scalp · research · paper: —</div>
+          </article>
           <article class="book-card" data-src="stretch060Line" data-title="14:00 stretch 0.6% → 15:10 · ATM · no LLM">
             <div class="history-detail book-src" id="stretch060Line">14:00 stretch 0.6% → 15:10 · ATM · no LLM: —</div>
           </article>
@@ -7145,6 +7148,20 @@
       line.textContent = `${name} · ${head} · ${sig} · today: ${g.trades_today ?? 0} trades, PnL ${g.realized_today ?? 0}`;
     }
 
+    // Chain-mispricing scalp: same signal, two paper fills (instant vs 1 s later), research only.
+    function renderChainScalp(g) {
+      const line = document.getElementById("chainScalpLine");
+      if (!line) return;
+      const name = g.name || "Chain-mispricing scalp · research · paper";
+      if (!g.enabled) { line.textContent = `${name} · off (ATLAS_LITE_PAPER_CHAIN_SCALP=0)`; return; }
+      const n = g.trades_today ?? 0;
+      const t = g.last_trade;
+      const last = t ? ` · last ${String(t.ts || "").slice(11, 19)} ${t.leg} ${t.strike} cheap ${t.dev}: instant ${t.instant?.pnl}, +1 s ${t["+1s"]?.pnl}` : "";
+      const pnl = g.pnl_today || {}, won = g.won_today || {};
+      const cols = Object.keys(pnl).map(k => `${k} ${pnl[k]} (won ${won[k] ?? 0})`).join(" · ");
+      line.textContent = `${name} · today ${n} signals done (${g.open_signals ?? 0} open) · PnL by entry delay: ${cols || "—"}${last}`;
+    }
+
     // LLM Buy V2: the LLM decides at a few asks a day; code exits (paper only).
     function renderLlmV2(g) {
       const line = document.getElementById("llmV2Line");
@@ -7489,6 +7506,7 @@
         renderModelVote(paper.model_vote || {});
         renderUsFade(paper.us_fade || {});
         renderStretch(paper.stretch_1400 || {});
+        renderChainScalp(paper.chain_scalp || {});
         renderStretch(paper.stretch_060_1510 || {}, "stretch060Line", "14:00 stretch 0.6% → 15:10 · ATM · no LLM", "ATLAS_LITE_PAPER_STRETCH_060");
         renderLlmV2(paper.llm_buy_v2 || {});
         loadLlmBuyerPaper();

@@ -100,6 +100,11 @@ from atlas_lite.paper_expiry_sell import (
 from atlas_lite.paper_g2t10 import PaperG2T10  # retired 25 Nov 2026; the type stays for the dead-safe paths
 from atlas_lite.paper_model_vote import LEDGER_NAME as MODEL_VOTE_LEDGER, PaperModelVote, paper_model_vote_enabled
 from atlas_lite.paper_us_fade import LEDGER_NAME as US_FADE_LEDGER, PaperUsFade, paper_us_fade_enabled
+from atlas_lite.paper_chain_scalp import (
+    LEDGER_NAME as CHAIN_SCALP_LEDGER,
+    PaperChainScalp,
+    paper_chain_scalp_enabled,
+)
 from atlas_lite.paper_stretch import (
     LEDGER_NAME as STRETCH_LEDGER,
     LEDGER_NAME_060 as STRETCH_060_LEDGER,
@@ -636,6 +641,7 @@ class FeedEngine:
     _paper_us_fade: PaperUsFade | None = field(default=None, repr=False)
     _paper_stretch: PaperStretch | None = field(default=None, repr=False)
     _paper_stretch_060: PaperStretch060 | None = field(default=None, repr=False)
+    _paper_chain_scalp: PaperChainScalp | None = field(default=None, repr=False)
     _paper_llm_buy_v2: PaperLlmBuyV2 | None = field(default=None, repr=False)
     # Previous day's NIFTY open interest, for the dealer-gamma reading Scalper v3 logs.
     _gamma_oi: GammaOi | None = field(default=None, repr=False)
@@ -962,6 +968,9 @@ class FeedEngine:
             self._paper_us_fade = PaperUsFade(path=self.data_dir / US_FADE_LEDGER, lot_size=self._nifty_option_lot())
         if paper_stretch_enabled():  # operator's call 28 Nov 2026: paper watch book, never live
             self._paper_stretch = PaperStretch(path=self.data_dir / STRETCH_LEDGER, lot_size=self._nifty_option_lot())
+        if paper_chain_scalp_enabled():  # operator's call 29 Nov 2026: research book, paper only, never live
+            self._paper_chain_scalp = PaperChainScalp(path=self.data_dir / CHAIN_SCALP_LEDGER,
+                                                      lot_size=self._nifty_option_lot())
         if paper_stretch_060_enabled():  # operator's call 29 Nov 2026: paper watch book, never live
             self._paper_stretch_060 = PaperStretch060(path=self.data_dir / STRETCH_060_LEDGER,
                                                       lot_size=self._nifty_option_lot())
@@ -1094,6 +1103,8 @@ class FeedEngine:
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_stretch)))
         if self._paper_stretch_060 is not None:
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_stretch_060)))
+        if self._paper_chain_scalp is not None:
+            self._tasks.append(asyncio.create_task(self._chain_scalp_loop(self._paper_chain_scalp)))
         if self._paper_llm_buy_v2 is not None:  # same loop and feed, plus yesterday's OHLC; the LLM call runs in a thread
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_llm_buy_v2)))
         if self._agent is not None:
@@ -2207,6 +2218,8 @@ class FeedEngine:
                    self._paper_stretch_060, self._paper_llm_buy_v2):
             if g2 is not None and isinstance(g2.position, dict) and g2.position.get("symbol"):
                 out.append((str(g2.position["symbol"]), int(g2.position.get("strike") or 0)))
+        if self._paper_chain_scalp is not None:  # legs it is still timing keep their quotes if NIFTY moves away
+            out.extend((str(tr["symbol"]), int(tr["strike"])) for tr in self._paper_chain_scalp.open)
         return out
 
     def _enqueue_depth_tick(self, symbol: str, row: dict[str, Any]) -> None:
@@ -2655,6 +2668,36 @@ class FeedEngine:
                 raise
             except Exception as exc:  # noqa: BLE001
                 self._log.warning("sheet record failed: %s", exc)
+                await asyncio.sleep(1.0)
+
+    async def _chain_scalp_loop(self, book: PaperChainScalp) -> None:
+        """Chain-mispricing research book: every 0.25 s on weekdays, NIFTY ATM-1..ATM+1 CE/PE quotes from the live book."""
+        def q(sym: str) -> tuple[float, float] | None:
+            row = self.book.get(sym)
+            b, a = quote_bid(row), quote_ask(row)
+            return (float(b), float(a)) if b and a and a > b else None
+
+        while True:
+            try:
+                now = datetime.now(IST)
+                nb = self.notebooks.get("nifty")
+                if now.weekday() >= 5 or nb is None or not nb.universe or not nb.atm:
+                    await asyncio.sleep(30.0)
+                    continue
+                atm, step = int(nb.atm.strike), int(nb.universe.strike_step)
+                legs: dict[tuple[int, str], tuple[float, float, str]] = {}
+                for off in (-1, 0, 1):
+                    for side in ("CE", "PE"):
+                        sym = nb.universe.option_symbol(atm + off * step, side)
+                        got = q(sym)
+                        if got is not None:
+                            legs[(atm + off * step, side)] = (got[0], got[1], sym)
+                book.step(now, legs, q)
+                await asyncio.sleep(0.25)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self._log.warning("chain scalp book failed: %s", exc)
                 await asyncio.sleep(1.0)
 
     async def _openvol_loop(self) -> None:
@@ -4194,6 +4237,8 @@ class FeedEngine:
             files["stretch_1400"] = self._paper_stretch.path
         if self._paper_stretch_060 is not None:
             files["stretch_060_1510"] = self._paper_stretch_060.path
+        if self._paper_chain_scalp is not None:
+            files["chain_scalp"] = self._paper_chain_scalp.path
         if self._paper_llm_buy_v2 is not None:
             files["llm_buy_v2"] = self._paper_llm_buy_v2.path
         for name, path in files.items():
@@ -4465,6 +4510,12 @@ class FeedEngine:
             if self._paper_stretch is not None
             else {"ok": True, "mode": "paper", "enabled": False, "live_orders": False, "book": "stretch_1400",
                   "name": "14:00 stretch watch · no LLM"}
+        )
+        body["chain_scalp"] = (
+            self._paper_chain_scalp.snapshot()
+            if self._paper_chain_scalp is not None
+            else {"ok": True, "mode": "paper", "enabled": False, "live_orders": False, "book": "chain_scalp",
+                  "name": "Chain-mispricing scalp · research · paper"}
         )
         body["stretch_060_1510"] = (
             self._paper_stretch_060.snapshot(self.book)
