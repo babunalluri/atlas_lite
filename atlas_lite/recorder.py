@@ -28,6 +28,7 @@ DEFAULT_RECORD_KEEP_DAYS = 365
 RECORDING_NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.jsonl(?:\.gz)?$")
 STRUCTURE_NAME_RE = re.compile(r"^(?:sensex-)?structure-\d{4}-\d{2}-\d{2}\.jsonl(?:\.gz)?$")
 DEPTH_NAME_RE = re.compile(r"^depth-\d{4}-\d{2}-\d{2}\.jsonl(?:\.gz)?$")
+OPENVOL_NAME_RE = re.compile(r"^openvol-\d{4}-\d{2}-\d{2}\.jsonl(?:\.gz)?$")
 RECORDING_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _RECORDING_DAY_IN_NAME_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 MAX_RECORDING_READ = 5000
@@ -129,6 +130,12 @@ def depth_day_path(base_dir: Path, *, now: datetime | None = None) -> Path:
     return base_dir / f"depth-{now.strftime('%Y-%m-%d')}.jsonl"
 
 
+def openvol_day_path(base_dir: Path, *, now: datetime | None = None) -> Path:
+    """Opening option volume snapshots (NIFTY strikes, a few times 09:20-10:30) per IST day."""
+    now = now or datetime.now(IST)
+    return base_dir / f"openvol-{now.strftime('%Y-%m-%d')}.jsonl"
+
+
 def record_slot_path(base_dir: Path, *, now: datetime | None = None) -> Path:
     """IST file name for the current rotation window, e.g. 2026-09-02_10-30.jsonl."""
     now = now or datetime.now(IST)
@@ -143,6 +150,7 @@ def safe_recording_path(base_dir: Path, name: str) -> Path:
         not RECORDING_NAME_RE.match(name)
         and not STRUCTURE_NAME_RE.match(name)
         and not DEPTH_NAME_RE.match(name)
+        and not OPENVOL_NAME_RE.match(name)
     ):
         raise ValueError(f"invalid recording file name: {name}")
     root = base_dir.resolve()
@@ -158,6 +166,8 @@ def _recording_kind(name: str) -> str:
         return "structure"
     if DEPTH_NAME_RE.match(base) or DEPTH_NAME_RE.match(name):
         return "depth"
+    if OPENVOL_NAME_RE.match(base) or OPENVOL_NAME_RE.match(name):
+        return "openvol"
     return "slot"
 
 
@@ -183,7 +193,7 @@ def list_recording_files(base_dir: Path) -> list[dict[str, Any]]:
                 }
             )
     # Slots, then structure, then depth; within each kind, newest first.
-    kind_rank = {"slot": 0, "structure": 1, "depth": 2}
+    kind_rank = {"slot": 0, "structure": 1, "depth": 2, "openvol": 3}
     out.sort(key=lambda row: (kind_rank.get(row["kind"], 9), -row["modified_ms"]))
     for row in out:
         row.pop("kind", None)
@@ -299,6 +309,7 @@ def maintain_recordings(
                 path.name.startswith("depth-")
                 or path.name.startswith("structure-")
                 or path.name.startswith("sensex-structure-")
+                or path.name.startswith("openvol-")
                 or path.name == open_slot
             ):
                 continue
@@ -331,6 +342,9 @@ def write_day_archive(base_dir: Path, day: str) -> tuple[Path, str]:
     depth = _day_side_file(base_dir, "depth", day)
     if depth is not None:
         files.append(depth)
+    openvol = _day_side_file(base_dir, "openvol", day)
+    if openvol is not None:
+        files.append(openvol)
     if not files:
         raise FileNotFoundError(f"no recordings for {day}")
     filename = f"atlas-recordings-{day}.zip"
@@ -620,6 +634,15 @@ class SheetRecorder:
             day_path = sensex_structure_day_path if sensex else structure_day_path
             path = day_path(self.base_dir, now=now)
             await asyncio.to_thread(_append_line, path, line)
+
+    async def append_openvol(self, row: dict[str, Any], *, now: datetime | None = None) -> None:
+        """One opening-volume snapshot line (read-only research data, 29 Nov 2026)."""
+        now = now or datetime.now(IST)
+        if not is_record_session(now):
+            return
+        line = json.dumps(row, default=str, separators=(",", ":")) + "\n"
+        async with self._lock:
+            await asyncio.to_thread(_append_line, openvol_day_path(self.base_dir, now=now), line)
 
     async def append_depth(
         self,

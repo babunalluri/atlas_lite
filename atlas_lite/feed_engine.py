@@ -140,10 +140,14 @@ from atlas_lite.instruments import (
     token_map_for_symbols,
 )
 from atlas_lite.kite_rest import KiteRest, normalize_quote_map
+
+OPENVOL_TIMES = ("09:20", "09:25", "09:30", "09:45", "10:00", "10:30")  # opening option volume snapshots (read-only)
+OPENVOL_RANGE_PTS = 1000
 from atlas_lite.kite_ws import KiteTicker, QuoteBook
 from atlas_lite.log_util import get_logger, log_feed_snapshot
 from atlas_lite.metrics import (
     atm_greeks_iv,
+    pick_float,
     chain_accumulated_totals,
     chain_pcr_max_pain,
     compute_adx,
@@ -1045,6 +1049,7 @@ class FeedEngine:
         ]
         if self._recorder is not None:
             self._tasks.append(asyncio.create_task(self._record_loop()))
+            self._tasks.append(asyncio.create_task(self._openvol_loop()))
         if self._paper is not None:
             self._tasks.append(asyncio.create_task(self._paper_loop()))
         if self._paper_vwap is not None:
@@ -2651,6 +2656,67 @@ class FeedEngine:
             except Exception as exc:  # noqa: BLE001
                 self._log.warning("sheet record failed: %s", exc)
                 await asyncio.sleep(1.0)
+
+    async def _openvol_loop(self) -> None:
+        """Opening option volume (operator's call, 29 Nov 2026; read-only research): at OPENVOL_TIMES one REST quote of
+        every nearest-expiry NIFTY strike within +-OPENVOL_RANGE_PTS (CE and PE), the future and the index: today's
+        traded volume so far, OI, last price, total buy / sell quantity. Tests whether a put-heavy (call-heavy) first
+        15 minutes leads a weaker (stronger) next hour (Maurer & Mueller on SSRN; 37 TrueData days Apr-May 2026: call-
+        heavy openings +20.5 NIFTY pts 09:30-10:30, put-heavy -6.7). One attempt per time; never trades."""
+        done: set[str] = set()
+        day = ""
+        while True:
+            try:
+                now = datetime.now(IST)
+                today, hm = now.strftime("%Y-%m-%d"), now.strftime("%H:%M")
+                if today != day:
+                    day, done = today, set()
+                if (self._recorder is not None and now.weekday() < 5 and hm in OPENVOL_TIMES and hm not in done
+                        and now.second >= 5):
+                    done.add(hm)
+                    row = await self._openvol_snapshot(now)
+                    if row is not None:
+                        await self._recorder.append_openvol(row, now=now)
+                await asyncio.sleep(5.0)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self._log.warning("opening volume snapshot failed: %s", exc)
+                await asyncio.sleep(5.0)
+
+    async def _openvol_snapshot(self, now: datetime) -> dict[str, Any] | None:
+        nb = self.notebooks.get("nifty")
+        if nb is None or nb.universe is None:
+            return None
+        u = nb.universe
+        spot = self._spot(nb)
+        if not spot:
+            return None
+        step = int(u.strike_step or 50)
+        atm = int(round(spot / step) * step)
+        strikes = list(range(atm - OPENVOL_RANGE_PTS, atm + OPENVOL_RANGE_PTS + step, step))
+        syms = {(k, side): u.option_symbol(k, side) for k in strikes for side in ("CE", "PE")}
+        extra = [nb.config.symbol] + ([u.fut_symbol] if u.fut_symbol else [])
+        raw = await self.rest.quote(list(syms.values()) + extra)
+        q = normalize_quote_map(raw if isinstance(raw, dict) else {})
+
+        def pack(row: dict[str, Any] | None) -> list[Any] | None:
+            if not row:
+                return None
+            return [quote_volume(row), quote_oi(row), quote_ltp(row), pick_float(row, "buy_quantity"),
+                    pick_float(row, "sell_quantity")]
+
+        by_strike: dict[str, dict[str, Any]] = {}
+        for (k, side), sym in syms.items():
+            got = pack(q.get(sym))
+            if got is not None:
+                by_strike.setdefault(str(k), {})[side.lower()] = got
+        if not by_strike:
+            return None
+        return {"ts": now.isoformat(timespec="seconds"), "day": now.strftime("%Y-%m-%d"), "hm": now.strftime("%H:%M"),
+                "expiry": u.expiry.isoformat(), "spot": quote_ltp(q.get(nb.config.symbol)) or spot, "atm": atm,
+                "fields": ["volume", "oi", "ltp", "buy_qty", "sell_qty"],
+                "fut": pack(q.get(u.fut_symbol)) if u.fut_symbol else None, "strikes": by_strike}
 
     async def _paper_loop(self) -> None:
         """Paper Rich-IV iron fly only. No broker orders. Bell stays notebook."""
