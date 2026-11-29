@@ -18,6 +18,10 @@ trades a day); its winners were closed by code stops and most losers were its ow
 - Code owns every exit (the LLM is never asked while holding): a closed 1-min NIFTY candle beyond the invalidation
   level (kept 20-60 pts from entry); the horizon passed with the option not in profit; a trailing stop (armed at +20%,
   sold once half the best gain is given back); a hard stop at -35% of the price paid; 15:10.
+- Decision aids added 29 Nov 2026 (operator's call): a "hurdle" block (option points and NIFTY points needed your way
+  to break even over 15 / 30 / 60 min, decay included, with how often NIFTY moved that far in 2024-26), decay per
+  hour, implied vs realised volatility (are options cheap or dear), calendar flags (SENSEX expiry Thursday, first
+  session after a holiday, NSE's closing auction from 15:15) and the afternoon-stretch base rates in the history card.
 - On/off switch on its card (operator's call 28 Nov 2026; llm_buy_v2_paper.json, ON when missing, stays as set across
   days): off = no LLM calls and no new trades; an open trade is sold at once ("switched_off") and an answer still
   on its way is not traded.
@@ -32,10 +36,12 @@ import os
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime
+import math
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from atlas_lite.metrics import quote_bid
 from atlas_lite.paper_g2t10 import PaperG2T10, QuoteSource
 
 STRATEGY = "llm_buy_v2"
@@ -64,6 +70,9 @@ HARD_STOP_PCT = 0.35
 LLM_TIMEOUT_S = 45.0
 MACRO_WAIT_S = 8.0  # the macro snapshot is skipped if Yahoo is slower than this (the ask goes on without it)
 LLM_MAX_TOKENS = 1500
+CHARGES_PTS = 66 / 65  # Kite charges for one lot round trip, per unit
+ATM_DELTA = 0.5
+HURDLE_HORIZONS = (15, 30, 60)
 DAY_TYPES = ("trend_up", "trend_down", "range", "gap_and_go", "gap_fill", "expiry_day", "event_or_vix_spike",
              "late_stretch", "reversal", "unclear")
 
@@ -82,6 +91,18 @@ Facts you must respect (from years of NIFTY data and this desk's own records):
 - A desk test of this exact idea failed when trades were taken often: churning many small trades lost money. Most
   days the right answer is WAIT, and on dull range days DONE_FOR_DAY.
 - recent_trades is your own journal: learn from what lost before.
+- hurdle: for 15 / 30 / 60 minutes, the option points you must gain just to break even (spread + charges + time decay)
+  and the NIFTY points that means your way; share_moved_that_far_your_way = how often NIFTY actually ended that far in
+  ONE chosen direction over that horizon (2024-26, this part of the day). If that share is small (say under 0.3),
+  even a right idea usually loses: WAIT unless your setup is far better than average.
+- options_vs_realised: implied volatility (from the ATM straddle) vs how much NIFTY really moved today and yesterday.
+  implied well above realised = options expensive (a buy needs a bigger move); below = options cheap.
+- calendar: SENSEX options expire on Thursdays (NIFTY on Tuesdays); NIFTY moved about 20% (Thursday) and 15% (Tuesday)
+  more than VIX implied on those afternoons in 2025-26, but option prices already include it. first_session_after_holiday: in
+  2019-26 NIFTY drifted lower from 09:45 to 15:10 on these days (about -40 pts on average, ~45% up), a weak tendency.
+  From 15:15 NSE runs a closing auction: the index stops updating; your trades are closed by 15:10 anyway.
+- history_card.afternoon_stretch: when NIFTY is 0.6%+ from the open at 14:00, how often it carried on to 15:10. This is
+  the one pattern that has held in every period we tested, but it is weakening.
 
 Read the day first and name its type (day_type):
 - trend_up / trend_down: range expanding, price holding one side of the average price, higher highs (or lower
@@ -161,6 +182,8 @@ def history_card(hist: dict[str, Any], hm: str, move_pct: float, gap_pct: float 
             v = row.get(k)
             if v:
                 card[k] = {**v, "mean_pts_now": round(nifty * float(v["mean_pct"]) / 100, 1)}
+    if hm >= "13:30" and abs(move_pct) >= 0.5 and hist.get("afternoon_stretch"):
+        card["afternoon_stretch"] = hist["afternoon_stretch"]
     if gap_pct is not None and gap_open and abs(gap_pct) >= GAP_PCT:
         g = ("gap down >= 0.75%" if gap_pct <= -0.75 else "gap down 0.3-0.75%" if gap_pct < 0
              else "gap up 0.3-0.75%" if gap_pct < 0.75 else "gap up >= 0.75%")
@@ -170,6 +193,88 @@ def history_card(hist: dict[str, Any], hm: str, move_pct: float, gap_pct: float 
             card["gap_not_filled_yet"] = {"bucket": g, "days": gf[gs][g]["n"],
                                           "share_filled_by_1510": gf[gs][g]["filled_by_1510"]}
     return card
+
+
+def _odds(hist: dict[str, Any], hm: str, horizon: int, pct: float) -> float | None:
+    """Share of 2024-26 checks where NIFTY ended `horizon` min later at least `pct`% away in one chosen direction."""
+    table = hist.get("move_odds") or {}
+    part = "morning" if hm < "11:30" else "midday" if hm < "13:30" else "afternoon"
+    row = (table.get(part) or {}).get(str(horizon)) or {}
+    xs = sorted(float(k) for k in row if k != "n_checks")
+    if not xs:
+        return None
+    k = next((x for x in xs if x >= pct - 1e-9), None)
+    return float(row[str(k)]) if k is not None else float(row[str(xs[-1])])
+
+
+def hurdle_block(hist: dict[str, Any], hm: str, nifty: float, call: tuple[float | None, float | None],
+                 put: tuple[float | None, float | None], minutes_to_expiry: float | None,
+                 minutes_left: int) -> dict[str, Any]:
+    """What a buy must overcome: spread + charges + decay, in option and NIFTY points, for 15 / 30 / 60 min."""
+    asks = [a for a, _ in (call, put) if a]
+    if not asks or not minutes_to_expiry or minutes_to_expiry <= 0 or nifty <= 0:
+        return {}
+    price = sum(asks) / len(asks)
+    spreads = [a - b for a, b in (call, put) if a and b and a > b]
+    spread = sum(spreads) / len(spreads) if spreads else 0.5
+    out: dict[str, Any] = {"atm_option_price": round(price, 1), "spread_pts": round(spread, 2),
+                           "charges_pts": round(CHARGES_PTS, 2),
+                           "decay_per_hour_rs_per_lot": round(price / (2 * minutes_to_expiry / 60) * 65)}
+    rows = []
+    for h in HURDLE_HORIZONS:
+        if h > minutes_left:
+            continue
+        left = max(minutes_to_expiry - h, 0.0)
+        decay = price * (1 - math.sqrt(left / minutes_to_expiry))  # ATM value ~ sqrt(time left)
+        opt_pts = spread + CHARGES_PTS + decay
+        need = opt_pts / ATM_DELTA
+        share = _odds(hist, hm, h, need / nifty * 100)
+        rows.append({"horizon_min": h, "option_pts_to_break_even": round(opt_pts, 1), "of_which_decay": round(decay, 1),
+                     "nifty_pts_needed_your_way": round(need), "share_moved_that_far_your_way": share})
+    out["by_horizon"] = rows
+    return out
+
+
+def options_vs_realised(bars: list[dict[str, Any]], prev: dict[str, Any] | None, straddle: float | None,
+                        nifty: float, minutes_to_expiry: float | None) -> dict[str, Any]:
+    """Implied vol from the ATM straddle vs NIFTY's realised vol today (1-min) and yesterday (high-low), annualised %."""
+    out: dict[str, Any] = {}
+    if straddle and minutes_to_expiry and minutes_to_expiry > 0 and nifty > 0:
+        t_years = minutes_to_expiry / (365 * 24 * 60)
+        out["implied_pct"] = round(straddle / (0.8 * nifty * math.sqrt(t_years)) * 100, 1)
+    closes = [float(b["c"]) for b in bars if str(b.get("t") or "")[11:16] >= "09:20"]
+    if len(closes) >= 30:
+        r = [math.log(b / a) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+        out["realised_today_pct"] = round(math.sqrt(sum(x * x for x in r) / len(r) * 375 * 252) * 100, 1)
+    if prev and _f(prev.get("high")) and _f(prev.get("low")) and float(prev["low"]) > 0:
+        hl = math.log(float(prev["high"]) / float(prev["low"]))
+        out["realised_yesterday_pct"] = round(math.sqrt(hl * hl / (4 * math.log(2)) * 252) * 100, 1)
+    ref = [out[k] for k in ("realised_today_pct", "realised_yesterday_pct") if out.get(k)]
+    if out.get("implied_pct") and ref:
+        ratio = out["implied_pct"] / (sum(ref) / len(ref))
+        out["implied_over_realised"] = round(ratio, 2)
+        out["reading"] = "options expensive" if ratio > 1.25 else "options cheap" if ratio < 0.85 else "fairly priced"
+    return out
+
+
+def _safe(fn: Callable[..., dict[str, Any]], *args: Any) -> dict[str, Any]:
+    """A decision aid that fails is left out; it never stops an ask."""
+    try:
+        return fn(*args)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def calendar_flags(now: datetime, prev: dict[str, Any] | None) -> dict[str, Any]:
+    flags: dict[str, Any] = {"sensex_expiry_day": now.weekday() == 3,
+                             "closing_auction_from_1515": "index stops updating after 15:15; trades close by 15:10"}
+    try:
+        pd_ = date.fromisoformat(str((prev or {}).get("date") or "")[:10])
+        gap = [pd_ + timedelta(days=k) for k in range(1, (now.date() - pd_).days)]
+        flags["first_session_after_holiday"] = any(d.weekday() < 5 for d in gap)
+    except ValueError:
+        pass
+    return flags
 
 
 def candles_5m(bars: list[dict[str, Any]]) -> list[str]:
@@ -652,10 +757,18 @@ class PaperLlmBuyV2(PaperG2T10):
         ce_ask = self._buy_px(book, str(ce_sym)) if ce_sym else None
         pe_ask = self._buy_px(book, str(pe_sym)) if pe_sym else None
         move = round((c / o - 1) * 100, 2)
+        try:
+            mte = ((datetime.fromisoformat(f"{exp}T15:30:00").replace(tzinfo=now.tzinfo) - now).total_seconds() / 60
+                   if exp else None)
+        except ValueError:
+            mte = None
+        ce_bid = quote_bid(book.get(str(ce_sym))) if ce_sym else None  # plain bid or top of Kite depth
+        pe_bid = quote_bid(book.get(str(pe_sym))) if pe_sym else None
         s: dict[str, Any] = {
             "time": hm, "weekday": now.strftime("%A"), "trigger": why,
             "minutes_to_forced_exit": _mins(EXIT_AT) - _mins(hm),
-            "calendar": {"expiry": exp or None, "days_to_expiry": dte, "expiry_day": dte == 0},
+            "calendar": {"expiry": exp or None, "days_to_expiry": dte, "expiry_day": dte == 0,
+                         **_safe(calendar_flags, now, prev)},
             "nifty": {"last": round(c, 1), "open_0915": round(o, 1), "move_from_open_pct": move,
                       "gap_at_open_pct": gap, "gap_still_open": gap_open if gap is not None else None,
                       "day_high": round(hi, 1), "day_high_at": str(hi_b["t"])[11:16],
@@ -670,6 +783,9 @@ class PaperLlmBuyV2(PaperG2T10):
                 "atm_strike": feed.get("atm"), "atm_call_ask": ce_ask or ce, "atm_put_ask": pe_ask or pe,
                 "atm_straddle": round(ce + pe, 1) if ce and pe else None, "atm_iv": feed.get("iv"),
                 "iv_percentile_1y": feed.get("ivp"), "put_call_ratio": feed.get("pcr")}.items() if v is not None},
+            "hurdle": _safe(hurdle_block, self.history, hm, c, (ce_ask or ce, ce_bid), (pe_ask or pe, pe_bid), mte,
+                            _mins(EXIT_AT) - _mins(hm)),
+            "options_vs_realised": _safe(options_vs_realised, bars, prev, (ce + pe) if ce and pe else None, c, mte),
             "history_card": history_card(self.history, hm, move, gap, gap_open, c),
             "today": {"asks_so_far": self.calls, "asks_left": MAX_CALLS_DAY - self.calls - 1,
                       "trades": self.trades, "trades_left": MAX_TRADES - self.trades,

@@ -269,3 +269,36 @@ def test_switch_api_needs_sign_in_to_turn_on_and_never_to_turn_off(tmp_path: Pat
     assert (tmp_path / "llm_buy_v2_paper.json").is_file()
     assert client.post("/api/llm_buy_v2/paper?enabled=true").status_code == 401
     assert client.get("/api/llm_buy_v2/paper").json()["paper"]["enabled"] is False
+
+
+def test_decision_aids_hurdle_vol_calendar_and_afternoon_stretch(tmp_path: Path) -> None:
+    from atlas_lite.paper_llm_buy_v2 import calendar_flags, hurdle_block, options_vs_realised
+    b = mk(tmp_path, {"action": "WAIT", "day_type": "range", "confidence": "low"})
+    f = feed("09:30", prev_day={"date": "2026-11-26", "open": 25500.0, "high": 25650.0, "low": 25450.0, "close": 25590.0})
+    b.on_frame(now=t("09:30"), feed=f, book=Book())
+    settle(b, "09:30", f, Book())
+    s = b.decider.seen[0]
+    h = s["hurdle"]
+    assert h["spread_pts"] == 1.0 and abs(h["charges_pts"] - 1.02) < 0.01
+    rows = {r["horizon_min"]: r for r in h["by_horizon"]}
+    assert set(rows) == {15, 30, 60}
+    assert rows[15]["of_which_decay"] < rows[30]["of_which_decay"] < rows[60]["of_which_decay"]
+    assert rows[60]["nifty_pts_needed_your_way"] > rows[15]["nifty_pts_needed_your_way"]
+    assert 0 < rows[30]["share_moved_that_far_your_way"] < 0.5
+    assert 50 < h["decay_per_hour_rs_per_lot"] < 200  # ~98 pts ATM, ~30 h to Tuesday 15:30
+    assert s["calendar"]["first_session_after_holiday"] is True  # Fri 27 Nov missing between 26th and 30th
+    assert s["calendar"]["sensex_expiry_day"] is False and "closing_auction_from_1515" in s["calendar"]
+    assert "implied_pct" in s["options_vs_realised"]
+    # helpers on their own
+    near = hurdle_block(load_history(), "14:30", 25600.0, (60.5, 60.0), (58.5, 58.0), 60.0, 40)
+    assert [r["horizon_min"] for r in near["by_horizon"]] == [15, 30]  # 60 min does not fit before 15:10
+    assert near["decay_per_hour_rs_per_lot"] > 1500  # expiry afternoon: decay is fast
+    assert hurdle_block({}, "10:00", 25600.0, (None, None), (None, None), 100.0, 300) == {}
+    v = options_vs_realised([], {"high": 25700.0, "low": 25400.0}, 190.0, 25600.0, 2 * 24 * 60)
+    assert v["reading"] in ("options expensive", "options cheap", "fairly priced") and v["realised_yesterday_pct"] > 0
+    thu = datetime.fromisoformat("2026-12-03T10:00:00+05:30")
+    assert calendar_flags(thu, {"date": "2026-12-02"}) == {"sensex_expiry_day": True, "first_session_after_holiday": False,
+                                                           "closing_auction_from_1515": calendar_flags(thu, None)["closing_auction_from_1515"]}
+    card = history_card(load_history(), "14:00", 0.7, None, False, 25600.0)
+    assert ">= 0.6% from the open at 14:00" in card["afternoon_stretch"]
+    assert "afternoon_stretch" not in history_card(load_history(), "11:00", 0.7, None, False, 25600.0)
