@@ -302,3 +302,13 @@ def test_decision_aids_hurdle_vol_calendar_and_afternoon_stretch(tmp_path: Path)
     card = history_card(load_history(), "14:00", 0.7, None, False, 25600.0)
     assert ">= 0.6% from the open at 14:00" in card["afternoon_stretch"]
     assert "afternoon_stretch" not in history_card(load_history(), "11:00", 0.7, None, False, 25600.0)
+
+
+def test_prompt_v2_follow_held_trend_not_bursts(tmp_path: Path) -> None:
+    from atlas_lite.paper_llm_buy_v2 import PROMPT_VERSION, SYSTEM_PROMPT
+    assert PROMPT_VERSION == "v2"
+    assert "Do not chase a burst" in SYSTEM_PROMPT and "a trend that has held for" in SYSTEM_PROMPT
+    assert "late_stretch: NIFTY far (0.6%+)" in SYSTEM_PROMPT
+    b = mk(tmp_path, {"action": "WAIT", "day_type": "range", "confidence": "low"})
+    b.on_frame(now=t("09:30"), feed=feed("09:30"), book=Book())
+    assert ledger(b)[0]["event"] == "ask" and ledger(b)[0]["prompt"] == "v2"

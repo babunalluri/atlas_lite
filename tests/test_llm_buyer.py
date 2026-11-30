@@ -933,7 +933,7 @@ def test_sparse_padding_is_cut_within_the_total_budget() -> None:
 
 
 def test_live_prompt_is_v9_and_v3_keeps_the_book_contract() -> None:
-    assert M.PROMPT_VERSION == "v9" and M.SYSTEM_PROMPT == M.render_prompt("v9")
+    assert M.PROMPT_VERSION == "v10" and M.SYSTEM_PROMPT == M.render_prompt("v10")
     assert M.MODEL_OPENROUTER == "anthropic/claude-sonnet-5.5"  # from 25 Nov (Sol 20-25 Nov, Sonnet 11-18 Nov, Nemo 19 Nov)
     assert M.LlmDecider(None).prompt == M.SYSTEM_PROMPT  # the book's decider sends the live prompt
     v3 = M.render_prompt("v3")
@@ -1104,7 +1104,7 @@ def test_freehand_prompt_v4_has_no_trading_rules_and_keeps_the_book_contract() -
     assert "BUY_CE, BUY_PE, WAIT, DONE_FOR_DAY" in v4 and "HOLD, EXIT" in v4 and "{" not in v4.split("Reply with")[0]
     for rule_word in ("chasing", "0.25%", "opening-range", "entry_level", "careful", "not obliged"):
         assert rule_word not in v4  # freehand: no rules, no caution bias
-    assert M.PROMPT_VERSION == "v9"  # v8 20-26 Nov; v9 = entry/exit judgement (26 Nov)
+    assert M.PROMPT_VERSION == "v10"  # v8 20-26 Nov; v9 = entry/exit judgement (26 Nov); v10 30 Nov
 
 
 def test_prompt_v5_is_v4_plus_information_and_still_has_no_rules() -> None:
@@ -1249,7 +1249,7 @@ def test_prompt_v9_teaches_selective_entry_and_fast_loser_exit() -> None:
     for phrase in ("WAIT is the default", "move_3m_pts", "minutes_held", "EXIT as soon as the reason is gone",
                    "HOLD a green trade"):
         assert phrase in v9 and phrase not in v8
-    assert M.PROMPT_VERSION == "v9" and "BUY_CE, BUY_PE, WAIT, DONE_FOR_DAY" in v9
+    assert "BUY_CE, BUY_PE, WAIT, DONE_FOR_DAY" in v9
 
 
 def test_state_includes_move_3m_and_minutes_held(tmp_path: Path) -> None:
@@ -1348,3 +1348,12 @@ def test_loss_pause_not_started_by_a_winning_close(tmp_path: Path) -> None:
     close = b.apply(t("10:42"), {"hm": "10:42", "action": "EXIT", "reason": "target"}, q)
     assert close["pnl"] > 0 and not b.in_loss_pause(t("10:43"))
 
+
+
+
+def test_prompt_v10_keeps_no_burst_chasing_and_drops_the_pullback_rule() -> None:
+    v9, v10 = M.render_prompt("v9"), M.render_prompt("v10")
+    assert "prefer a pullback that holds" in v9 and "prefer a pullback that holds" not in v10
+    assert "do not chase it" in v10 and "a trend that has held" in v10 and "0.6% or more from its 09:15 open" in v10
+    assert v10.split("move_3m_pts")[0] == v9.split("move_3m_pts")[0]  # everything before the changed passage is v9
+    assert "BUY_CE, BUY_PE, WAIT, DONE_FOR_DAY" in v10 and M.PROMPT_VERSION == "v10"

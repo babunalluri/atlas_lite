@@ -263,8 +263,22 @@ P&L red with NIFTY against the trade, or a close back through the structure you 
 minutes (minutes_held) costs more than a small early exit.
 Reply with JSON only:""")
 PROMPTS["v9"] = SYSTEM_PROMPT_V9
-# Live/paper book uses v9 (from 26 Nov; v8 20-26 Nov, v7 19-20 Nov, v6 and v5 18-19 Nov, v4 before). Older versions stay for replays.
-PROMPT_VERSION = "v9"
+# v10 (operator's call, 30 Nov 2026): v9 told it to "prefer a pullback that holds" instead of chasing. Tests: chasing a
+# 1-5 minute burst does lose (3-min bursts continue ~0 to -1.5 pts; 15-min follow -2.6 pts), but pullback entries
+# failed too (trend_pullback_resume +Rs 577 / -557 a lot), and the one pattern positive in every period is following a
+# day trend that has held for hours into the afternoon (>= 0.6% from the open by 14:00 -> 15:00-15:10, weakening in
+# 2025-26). On 30 Nov it waited 224 times for a pullback that never came on a steady trend day. v10 keeps "no burst
+# chasing", drops "prefer a pullback", and adds the afternoon trend fact.
+SYSTEM_PROMPT_V10 = SYSTEM_PROMPT_V9.replace("""minutes; a burst already done your way is usually in the price — prefer a pullback that holds, or WAIT, rather than
+chasing it.""", """minutes; a burst of the last 1-5 minutes is usually already in the price: do not chase it. But a trend that has held
+for hours is not a burst. From about 13:30, when NIFTY has held 0.6% or more from its 09:15 open, following the day's
+direction to 15:00-15:10 has been the one pattern with a positive record in NIFTY data 2019-2026 (it has weakened in
+2025-26), so do not wait for a pullback that may never come: pullback entries tested no better than any other. A buy
+still needs NIFTY to move enough to beat costs, and with 0-1 days to expiry the option loses value fast.""")
+PROMPTS["v10"] = SYSTEM_PROMPT_V10
+# Live/paper book uses v10 (from 30 Nov evening; v9 26-30 Nov, v8 20-26 Nov, v7 19-20 Nov, v6 and v5 18-19 Nov, v4
+# before). Older versions stay for replays.
+PROMPT_VERSION = "v10"
 
 
 def render_prompt(version: str) -> str:

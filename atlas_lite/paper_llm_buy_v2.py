@@ -45,6 +45,9 @@ from atlas_lite.metrics import quote_bid
 from atlas_lite.paper_g2t10 import PaperG2T10, QuoteSource
 
 STRATEGY = "llm_buy_v2"
+# Prompt version, logged with every ask. v1 28 Nov; v2 30 Nov evening (operator's call): no burst chasing, but follow a
+# day trend held for hours in the afternoon instead of waiting for a pullback (same change as the first buyer's v10).
+PROMPT_VERSION = "v2"
 LEDGER_NAME = "paper_llm_buy_v2.jsonl"
 PAPER_FLAG_NAME = "llm_buy_v2_paper.json"  # the card's on/off switch: off = no LLM calls, no trades (ON if missing)
 NAME = "LLM Buy V2 · Sonnet 5.5"
@@ -113,7 +116,7 @@ Read the day first and name its type (day_type):
 - gap_fill: the gap is failing and price is moving back toward yesterday's close (target: that close).
 - expiry_day: options lose value very fast; only a clear, strong move is worth it, and it must come quickly.
 - event_or_vix_spike: wide swings and expensive options; a buy needs a bigger move to pay off.
-- late_stretch: NIFTY far (0.75%+) from the open in the afternoon; strong days have often carried on to the close.
+- late_stretch: NIFTY far (0.6%+) from the open in the afternoon; strong days have often carried on to the close.
 - reversal: a break of the day high or low that closed back inside, a trap for breakout buyers.
 - unclear: you cannot tell; that is a WAIT.
 
@@ -123,7 +126,11 @@ How to decide:
   for a PUT). Code sells the trade if a 1-minute candle closes beyond that level, if it is not in profit after
   horizon_min minutes, at a trailing stop once it is up 20%, at -35%, and at 15:10. You will not be asked again
   while holding, so choose the level and horizon with care.
-- Do not chase: if the move already happened in the last few candles, it is usually in the price.
+- Do not chase a burst: a move of the last 1-5 candles is usually already in the price. But a trend that has held for
+  hours is not a burst: from about 13:30, when NIFTY has held 0.6% or more from the open, following the day's direction
+  to 15:00-15:10 has been the one pattern with a positive record (history_card.afternoon_stretch; weaker in 2025-26).
+  Do not wait for a pullback that may never come; pullback entries tested no better than any other entry. The hurdle
+  still applies.
 - confidence: "high" only for a clean setup with the odds on your side; "low" means you would not risk money
   (code treats low as WAIT).
 
@@ -567,6 +574,7 @@ class PaperLlmBuyV2(PaperG2T10):
         self.calls += 1
         self.last_ask_min = _mins(hm)
         self._append({"event": "ask", "ts": now.isoformat(), "day": self.day, "hm": hm, "trigger": why,
+                      "prompt": PROMPT_VERSION,
                       "fired": [t for t in why if t not in ("new_day_high", "new_day_low")], "inputs": state})
         self._ask_id += 1
         ask_id = self._ask_id
