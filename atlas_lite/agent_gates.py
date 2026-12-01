@@ -85,7 +85,10 @@ RETIRED_BOOKS = frozenset(
     {"vwap_long", "short_straddle", "skew_fade", "long_iron_condor", "theta_cliff", "impulse_fade", "combo", "ict",
      "ai_agent", "short_iron_condor", "iron_fly", "agent",  # agent: retired 15 Nov 2026
      "expiry_eve_strangle", "sensex_expiry_day_straddle",  # retired 21 Nov 2026 (unproven / superseded)
-     "g2t10"}  # retired 25 Nov 2026 (operator's call)
+     "g2t10",  # retired 25 Nov 2026 (operator's call)
+     # retired 2 Dec 2026 (operator's call, shrink to the expiry-selling core; ledgers kept)
+     "llm_buyer", "stretch_1400", "stretch_060_1510", "us_fade",
+     "sensex_expiry_day_strangle", "daily_strangle_05", "daily_premium50"}
 )
 
 BOOK_ALIASES = {
