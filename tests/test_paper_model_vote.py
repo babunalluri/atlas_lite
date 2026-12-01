@@ -221,3 +221,21 @@ def test_hurdle_check_skips_a_buy_the_market_rarely_pays_for(tmp_path: Path) -> 
     # no expiry in the feed: the check cannot run and never blocks
     free = PaperModelVote(path=tmp_path / "free.jsonl", models=FixedVote("pe"))  # type: ignore[arg-type]
     assert free.on_frame(now=t("14:01"), feed=feed("14:01"), book=Book(ce=150.0, pe=150.0))["event"] == "open"
+
+
+def test_aggressive_copy_uses_the_top_20pct_cut_no_hurdle_and_its_own_ledger(tmp_path: Path) -> None:
+    from atlas_lite.paper_model_vote import AGGR_CONF_CUT, AGGR_NAME, AGGR_STRATEGY, ENTRY_CONF_CUT
+    main = PaperModelVote(path=tmp_path / "v.jsonl")
+    aggr = PaperModelVote(path=tmp_path / "a.jsonl", strategy=AGGR_STRATEGY, name=AGGR_NAME, conf_cut=AGGR_CONF_CUT,
+                          hurdle_min_share=None)
+    assert main.models.conf_cut == ENTRY_CONF_CUT and aggr.models.conf_cut == AGGR_CONF_CUT < ENTRY_CONF_CUT
+    assert main.models is not aggr.models and aggr.hurdle_min_share is None and main.hurdle_min_share == 0.30
+    # a reading between the two cuts: the aggressive copy buys, the main book does not
+    x = [0.0] * main.models.n_features
+    mid = (AGGR_CONF_CUT + ENTRY_CONF_CUT) / 2
+    for m in (main.models, aggr.models):
+        m.scores = lambda _x, m=m: {k: v + mid for k, v in m.median.items()}  # type: ignore[method-assign]
+    assert main.models.vote(x)["leg"] is None and aggr.models.vote(x)["leg"] == "ce"
+    snap = aggr.snapshot()
+    assert snap["book"] == AGGR_STRATEGY and "top 20%" in snap["window"] and "hurdle" not in snap["window"]
+    assert "top 10%" in main.snapshot()["window"]

@@ -329,7 +329,7 @@ def test_a_flat_answer_logs_what_buying_either_side_would_have_made(tmp_path: Pa
     b = mk(tmp_path)  # default answer: WAIT, low
     b.on_frame(now=t("09:30"), feed=feed("09:30"), book=Book())
     assert settle(b, "09:30", {}, Book()) is None and b.position is None
-    opened = [e for e in ledger(b) if e["event"] == "shadow_open"]
+    opened = [e for e in ledger(b) if e["event"] == "would_have_open"]
     assert len(opened) == 1 and opened[0]["legs"]["ce"] == {"symbol": CE, "ask": 100.5}
     assert opened[0]["legs"]["pe"]["ask"] == 95.5 and opened[0]["action"] == "WAIT"
     b.on_frame(now=t("10:00", 40), feed={}, book=Book(ce=120.0, pe=80.0))  # +30 min mark
@@ -339,7 +339,7 @@ def test_a_flat_answer_logs_what_buying_either_side_would_have_made(tmp_path: Pa
     assert len(b2.shadows) == 1
     b2.on_frame(now=t("15:10"), feed={}, book=Book(ce=90.0, pe=60.0))
     # a WAIT at 14:01 whose 60-min mark falls after 15:10 only gets 30m + exit (covered by the same code path)
-    done = [e for e in ledger(b2) if e["event"] == "shadow"]
+    done = [e for e in ledger(b2) if e["event"] == "would_have"]
     assert len(done) == 1 and not b2.shadows
     wh = done[0]["would_have"]
     assert set(wh) == {"60m", "exit"}  # the 30m mark was taken before the restart and is never priced late

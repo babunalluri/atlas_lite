@@ -463,9 +463,9 @@ class PaperLlmBuyV2(PaperG2T10):
                     self.position[k] = ev.get(k)
             elif kind == "close" and float(ev.get("pnl") or 0) <= 0 and hm:
                 self.last_loss_min = _mins(hm)
-            elif kind == "shadow_open":
+            elif kind == "would_have_open":
                 self.shadows.append({**ev, "marks": {}})
-            elif kind == "shadow":
+            elif kind == "would_have":
                 self.shadows = [x for x in self.shadows if x.get("ts") != ev.get("opened_ts")]
         if self.position is not None:
             self.peak_bid = float(self.position.get("fill") or 0.0)
@@ -710,7 +710,7 @@ class PaperLlmBuyV2(PaperG2T10):
                 legs[leg] = {"symbol": sym, "ask": round(px, 2)}
         if not legs:
             return
-        ev = self._append({"event": "shadow_open", "ts": now.isoformat(), "day": self.day, "hm": ask.get("hm"),
+        ev = self._append({"event": "would_have_open", "ts": now.isoformat(), "day": self.day, "hm": ask.get("hm"),
                            "trigger": ask.get("trigger"), "action": d.get("action"), "day_type": d.get("day_type"),
                            "confidence": d.get("confidence"), "nifty": ask.get("nifty"), "qty": int(self.lot_size),
                            "legs": legs})
@@ -750,7 +750,7 @@ class PaperLlmBuyV2(PaperG2T10):
                     ch = float(kite_nfo_charges([(a, qty, "buy"), (b, qty, "sell")])["total"])
                     row[leg] = {"bid": b, "pnl": round((b - a) * qty - ch, 2)}
                 out[key] = row
-            self._append({"event": "shadow", "ts": now.isoformat(), "day": self.day, "opened_ts": sh["ts"],
+            self._append({"event": "would_have", "ts": now.isoformat(), "day": self.day, "opened_ts": sh["ts"],
                           "hm": sh.get("hm"), "action": sh.get("action"), "day_type": sh.get("day_type"),
                           "confidence": sh.get("confidence"), "nifty": sh.get("nifty"),
                           "legs": sh["legs"], "would_have": out})

@@ -43,6 +43,8 @@ services:
       ATLAS_LITE_PAPER_STRETCH: ${ATLAS_LITE_PAPER_STRETCH:-0}
       ATLAS_LITE_PAPER_STRETCH_060: ${ATLAS_LITE_PAPER_STRETCH_060:-0}
       ATLAS_LITE_PAPER_US_FADE: ${ATLAS_LITE_PAPER_US_FADE:-0}
+      # Model vote, aggressive copy (2 Dec 2026, operator's call): top-20% cut, no hurdle, own ledger; paper only. On unless 0.
+      ATLAS_LITE_PAPER_MODEL_VOTE_AGGR: ${ATLAS_LITE_PAPER_MODEL_VOTE_AGGR:-1}
       # Its live orders: locked until the host sets 1; then only on a day "Live LLM buyer" is ticked.
       ATLAS_LITE_LLM_BUYER_LIVE_ALLOWED: ${ATLAS_LITE_LLM_BUYER_LIVE_ALLOWED:-0}
       # Retired 2026-10-30 after the paper review (14:30 straddle, theta cliff, ICT). Off unless the host sets 1.

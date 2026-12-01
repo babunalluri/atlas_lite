@@ -70,6 +70,7 @@ KNOWN_BOOKS = (
     "llm_buyer",
     "g2t10",
     "model_vote",
+    "model_vote_aggr",
     "us_fade",
     "stretch_1400",
     "stretch_060_1510",

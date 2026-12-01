@@ -77,6 +77,20 @@ def paper_model_vote_enabled() -> bool:
     return os.environ.get("ATLAS_LITE_PAPER_MODEL_VOTE", "1").strip().lower() in ("1", "true", "yes")
 
 
+# Aggressive copy (operator's call, 2 Dec 2026): the same models, vote, exits and trailing SL, but the top-20% cut of
+# 2025's readings (the setting until 27 Nov) and no hurdle check. Its own ledger and card, paper only, run side by side
+# with the main book (unchanged) to the 12 Jan 2027 review. Expectation from the offline test: more trades, each
+# below costs on average, so it should lose faster unless the selectivity of the main book is what costs it.
+AGGR_STRATEGY = "model_vote_aggr"
+AGGR_LEDGER_NAME = "paper_model_vote_aggr.jsonl"
+AGGR_NAME = "Model vote · aggressive (top 20%, no hurdle)"
+AGGR_CONF_CUT = 0.0288  # top 20% of 2025's readings (model file's conf_cut 0.02882)
+
+
+def paper_model_vote_aggr_enabled() -> bool:
+    return os.environ.get("ATLAS_LITE_PAPER_MODEL_VOTE_AGGR", "1").strip().lower() in ("1", "true", "yes")
+
+
 def _sig(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-x)) if x >= -700 else 0.0
 
@@ -163,11 +177,14 @@ class PaperModelVote(PaperG2T10):
     trail_day: str = ""
     hurdle_min_share: float | None = HURDLE_MIN_SHARE
     last_hurdle: dict[str, Any] | None = None
+    conf_cut: float | None = None  # None = ENTRY_CONF_CUT (top 10%); the aggressive copy sets AGGR_CONF_CUT
 
     def __post_init__(self) -> None:
         super().__post_init__()
         if self.models is None:
             self.models = VoteModels()
+        if self.conf_cut is not None:
+            self.models.conf_cut = float(self.conf_cut)
 
     def decision_due(self, now: datetime) -> bool:
         """Once a minute from second 3, 09:16 until this book's square-off (G2T10's own stops at 15:08)."""
@@ -379,8 +396,9 @@ class PaperModelVote(PaperG2T10):
                                   if self.trail_done else None)}
         snap["models"] = self.models.version if self.models else None
         snap["last_hurdle"] = self.last_hurdle
+        cut = float(getattr(self.models, "conf_cut", ENTRY_CONF_CUT))
         snap["window"] = (f"votes every minute on the {FIRST_BAR}-{LAST_BAR} candles · 1 lot ATM CE/PE when all 3 models "
-                          f"agree and are confident (top 10%, ±{ENTRY_CONF_CUT})"
+                          f"agree and are confident ({'top 10%' if cut >= ENTRY_CONF_CUT else 'top 20%'}, ±{cut})"
                           + (f", skipped if the 60-min break-even move was reached on < {self.hurdle_min_share:.0%} of past checks"
                              if self.hurdle_min_share is not None else "")
                           + f" · sold (and reversed) on a confident opposite vote · trailing SL from "
