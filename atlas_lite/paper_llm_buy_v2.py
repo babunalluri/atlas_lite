@@ -203,15 +203,22 @@ def history_card(hist: dict[str, Any], hm: str, move_pct: float, gap_pct: float 
 
 
 def _odds(hist: dict[str, Any], hm: str, horizon: int, pct: float) -> float | None:
-    """Share of 2024-26 checks where NIFTY ended `horizon` min later at least `pct`% away in one chosen direction."""
+    """Share of 2024-26 checks where NIFTY ended `horizon` min later at least `pct`% away in one chosen direction.
+
+    Linear between the table's steps (0.02% apart), so a 0.073% move reads between the 0.06 and 0.08 rows instead of
+    being rounded up to 0.08; outside the table the nearest end row is used."""
     table = hist.get("move_odds") or {}
     part = "morning" if hm < "11:30" else "midday" if hm < "13:30" else "afternoon"
     row = (table.get(part) or {}).get(str(horizon)) or {}
-    xs = sorted(float(k) for k in row if k != "n_checks")
-    if not xs:
+    pts = sorted((float(k), float(v)) for k, v in row.items() if k != "n_checks")
+    if not pts:
         return None
-    k = next((x for x in xs if x >= pct - 1e-9), None)
-    return float(row[str(k)]) if k is not None else float(row[str(xs[-1])])
+    if pct <= pts[0][0]:
+        return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if pct <= x1:
+            return round(y0 + (y1 - y0) * (pct - x0) / (x1 - x0), 3)
+    return pts[-1][1]
 
 
 def hurdle_block(hist: dict[str, Any], hm: str, nifty: float, call: tuple[float | None, float | None],

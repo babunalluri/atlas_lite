@@ -312,3 +312,13 @@ def test_prompt_v2_follow_held_trend_not_bursts(tmp_path: Path) -> None:
     b = mk(tmp_path, {"action": "WAIT", "day_type": "range", "confidence": "low"})
     b.on_frame(now=t("09:30"), feed=feed("09:30"), book=Book())
     assert ledger(b)[0]["event"] == "ask" and ledger(b)[0]["prompt"] == "v2"
+
+
+def test_move_odds_interpolate_between_table_steps() -> None:
+    from atlas_lite.paper_llm_buy_v2 import _odds
+    hist = {"move_odds": {"afternoon": {"30": {"0.02": 0.42, "0.06": 0.29, "0.08": 0.238, "n_checks": 9158}}}}
+    assert _odds(hist, "14:24", 30, 0.08) == 0.238  # exactly on a step
+    assert _odds(hist, "14:24", 30, 0.07) == 0.264  # halfway between 0.06 and 0.08, not rounded up to 0.08's 0.238
+    assert _odds(hist, "14:24", 30, 0.01) == 0.42  # below the table: first row
+    assert _odds(hist, "14:24", 30, 0.5) == 0.238  # above the table: last row
+    assert _odds(hist, "09:30", 30, 0.07) is None  # no morning table
