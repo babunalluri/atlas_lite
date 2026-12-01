@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -274,11 +275,21 @@ async def api_paper() -> dict[str, Any]:
     return _engine.paper_snapshot()
 
 
+_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def _arb_latest_day() -> str | None:
     """Latest day with any gap-watcher file, shared by /api/arb and /api/arb/trades."""
     arb = DATA_DIR / "arb"
     names = [*arb.glob("summary-*.json"), *arb.glob("live-*.json"), *arb.glob("paper-*.jsonl")]
-    return max((p.stem.split("-", 1)[1] for p in names), default=None)
+    return _latest_report_day(names)
+
+
+def _latest_report_day(names: list[Path]) -> str | None:
+    """Latest YYYY-MM-DD among report files named <kind>-<day>. Other names that share a prefix
+    (live-state-2026-11-05.json, live-open-...) are skipped: 'state-...' sorts after every date."""
+    days = (p.stem.split("-", 1)[1] for p in names)
+    return max((d for d in days if _DAY_RE.fullmatch(d)), default=None)
 
 
 @app.get("/api/arb")
@@ -308,7 +319,7 @@ def _latest_watcher_report(folder: str, log_prefix: str) -> dict[str, Any]:
     """A watcher's latest day: its final summary when written, else the live snapshot."""
     root = DATA_DIR / folder
     names = [*root.glob("summary-*.json"), *root.glob("live-*.json"), *root.glob(f"{log_prefix}-*.jsonl")]
-    day = max((p.stem.split("-", 1)[1] for p in names), default=None)
+    day = _latest_report_day(names)
     if day is None:
         return {"ok": True, "available": False}
     for path in (root / f"summary-{day}.json", root / f"live-{day}.json"):  # final first; live if unreadable

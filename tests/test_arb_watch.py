@@ -775,3 +775,16 @@ def test_attempts_record_how_many_updates_the_crossing_had(tmp_path, monkeypatch
     (first,) = _first(w.paper)
     assert first["crossing_ticks"] == 2  # not a true first sighting: the analysis can tell
     assert all(r["crossing_ticks"] >= 2 for r in w.paper if r["confirmed"])
+
+
+def test_api_arb_ignores_live_trading_state_files(tmp_path, monkeypatch) -> None:
+    """live-state-<day>.json / live-open-<day>.json share the 'live-' prefix; 'state-...' sorted after every date."""
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    arb = tmp_path / "arb"
+    arb.mkdir()
+    (arb / "live-state-2026-11-05.json").write_text(json.dumps({"day": "2026-11-05", "day_pnl": -171.54}))
+    (arb / "live-open-2026-11-05.json").write_text("{}")
+    (arb / "summary-2026-12-01.json").write_text(json.dumps({"day": "2026-12-01", "final": True}))
+    out = asyncio.run(main.api_arb())
+    assert out["day"] == "2026-12-01" and out["final"] is True and "day_pnl" not in out
+    assert main._arb_latest_day() == "2026-12-01"
