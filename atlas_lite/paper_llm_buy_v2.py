@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from atlas_lite.metrics import quote_bid
+from atlas_lite.kite_charges import kite_nfo_charges
 from atlas_lite.paper_g2t10 import PaperG2T10, QuoteSource
 
 STRATEGY = "llm_buy_v2"
@@ -76,6 +77,10 @@ LLM_MAX_TOKENS = 1500
 CHARGES_PTS = 66 / 65  # Kite charges for one lot round trip, per unit
 ATM_DELTA = 0.5
 HURDLE_HORIZONS = (15, 30, 60)
+# "Would-have" shadow (operator's call, 2 Dec 2026): every answer that leaves the book flat (WAIT, low confidence,
+# too late, DONE_FOR_DAY) records the ATM CE and PE asks it saw; the bids SHADOW_MARKS minutes later and at EXIT_AT
+# give what buying either side would have made after Kite charges. Ledger lines only: no effect on any decision.
+SHADOW_MARKS = (30, 60)
 DAY_TYPES = ("trend_up", "trend_down", "range", "gap_and_go", "gap_fill", "expiry_day", "event_or_vix_spike",
              "late_stretch", "reversal", "unclear")
 
@@ -404,6 +409,7 @@ class PaperLlmBuyV2(PaperG2T10):
     last_decision: dict[str, Any] | None = None
     peak_bid: float = 0.0
     _flag_cache: tuple[float, bool] = (0.0, True)
+    shadows: list[dict[str, Any]] = field(default_factory=list)  # open would-have records (see SHADOW_MARKS)
 
     def paper_enabled(self) -> bool:
         """The card's switch (re-read at most every 2 s: on_frame runs every second)."""
@@ -428,6 +434,7 @@ class PaperLlmBuyV2(PaperG2T10):
         self.calls, self.errors_in_row, self.done_for_day = 0, 0, False
         self.fired, self.last_ask_min, self.last_extreme, self.last_loss_min = set(), -999, {}, -999
         self.asking, self._answer, self.peak_bid = None, None, 0.0
+        self.shadows = []
         if not self.path.is_file():
             return
         try:
@@ -456,6 +463,10 @@ class PaperLlmBuyV2(PaperG2T10):
                     self.position[k] = ev.get(k)
             elif kind == "close" and float(ev.get("pnl") or 0) <= 0 and hm:
                 self.last_loss_min = _mins(hm)
+            elif kind == "shadow_open":
+                self.shadows.append({**ev, "marks": {}})
+            elif kind == "shadow":
+                self.shadows = [x for x in self.shadows if x.get("ts") != ev.get("opened_ts")]
         if self.position is not None:
             self.peak_bid = float(self.position.get("fill") or 0.0)
 
@@ -477,6 +488,7 @@ class PaperLlmBuyV2(PaperG2T10):
             if self.position is not None:
                 return self._close(now, book, "switched_off")
             return None
+        self._shadow_marks(now, hm, book)
         ev = self._take_answer(now, book)
         if ev is not None:
             return ev
@@ -612,6 +624,13 @@ class PaperLlmBuyV2(PaperG2T10):
     # ---- the answer ----
 
     def _take_answer(self, now: datetime, book: QuoteSource) -> dict[str, Any] | None:
+        asking = self.asking
+        ev = self._take_answer_inner(now, book)
+        if asking is not None and self.asking is None and ev is None and self.position is None:
+            self._shadow_open(now, asking, book)
+        return ev
+
+    def _take_answer_inner(self, now: datetime, book: QuoteSource) -> dict[str, Any] | None:
         if self.asking is None:
             return None
         with self._lock:
@@ -675,6 +694,67 @@ class PaperLlmBuyV2(PaperG2T10):
                          "thesis": out.get("thesis"), "day_type": out.get("day_type"), "trigger": ask["trigger"]}
         self.last_reject = None
         return ev
+
+    # ---- would-have shadow (ledger only) ----
+
+    def _shadow_open(self, now: datetime, ask: dict[str, Any], book: QuoteSource) -> None:
+        """An answer that left the book flat: note both ATM asks it saw, to price buying either side later."""
+        d = self.last_decision or {}
+        if d.get("error") or now.strftime("%H:%M") >= EXIT_AT:
+            return
+        feed, legs = ask.get("feed") or {}, {}
+        for leg in ("ce", "pe"):
+            sym = feed.get(f"{leg}_symbol")
+            px = self._buy_px(book, str(sym)) if sym else None
+            if sym and px:
+                legs[leg] = {"symbol": sym, "ask": round(px, 2)}
+        if not legs:
+            return
+        ev = self._append({"event": "shadow_open", "ts": now.isoformat(), "day": self.day, "hm": ask.get("hm"),
+                           "trigger": ask.get("trigger"), "action": d.get("action"), "day_type": d.get("day_type"),
+                           "confidence": d.get("confidence"), "nifty": ask.get("nifty"), "qty": int(self.lot_size),
+                           "legs": legs})
+        if ev is not None:
+            self.shadows.append({**ev, "marks": {}})
+
+    def _shadow_marks(self, now: datetime, hm: str, book: QuoteSource) -> None:
+        """Bids SHADOW_MARKS minutes after each flat answer and at EXIT_AT; then one 'shadow' line with the P&L."""
+        if not self.shadows:
+            return
+        for sh in list(self.shadows):
+            try:
+                age = (now - datetime.fromisoformat(str(sh["ts"]))).total_seconds() / 60
+            except (TypeError, ValueError):
+                self.shadows.remove(sh)
+                continue
+            for m in SHADOW_MARKS:  # a mark more than 5 min late (engine restart) is skipped, never priced late
+                if age >= m + 5 and f"{m}m" not in sh["marks"]:
+                    sh["marks"][f"{m}m"] = None
+            due = [f"{m}m" for m in SHADOW_MARKS if m <= age < m + 5 and hm < EXIT_AT and f"{m}m" not in sh["marks"]]
+            if hm >= EXIT_AT:
+                due.append("exit")
+            for key in due:
+                bids = {leg: self._sell_px(book, str(x["symbol"])) for leg, x in sh["legs"].items()}
+                if any(v is None for v in bids.values()):
+                    continue  # no quote this second: try again
+                sh["marks"][key] = {"hm": hm, **{leg: round(v, 2) for leg, v in bids.items()}}
+            if "exit" not in sh["marks"]:
+                continue
+            qty, out = int(sh.get("qty") or self.lot_size), {}
+            for key, mk in sh["marks"].items():
+                if mk is None:
+                    continue
+                row = {"hm": mk["hm"]}
+                for leg, x in sh["legs"].items():
+                    a, b = float(x["ask"]), float(mk[leg])
+                    ch = float(kite_nfo_charges([(a, qty, "buy"), (b, qty, "sell")])["total"])
+                    row[leg] = {"bid": b, "pnl": round((b - a) * qty - ch, 2)}
+                out[key] = row
+            self._append({"event": "shadow", "ts": now.isoformat(), "day": self.day, "opened_ts": sh["ts"],
+                          "hm": sh.get("hm"), "action": sh.get("action"), "day_type": sh.get("day_type"),
+                          "confidence": sh.get("confidence"), "nifty": sh.get("nifty"),
+                          "legs": sh["legs"], "would_have": out})
+            self.shadows.remove(sh)
 
     # ---- code exits ----
 

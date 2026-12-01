@@ -322,3 +322,27 @@ def test_move_odds_interpolate_between_table_steps() -> None:
     assert _odds(hist, "14:24", 30, 0.01) == 0.42  # below the table: first row
     assert _odds(hist, "14:24", 30, 0.5) == 0.238  # above the table: last row
     assert _odds(hist, "09:30", 30, 0.07) is None  # no morning table
+
+
+def test_a_flat_answer_logs_what_buying_either_side_would_have_made(tmp_path: Path) -> None:
+    """Would-have shadow: WAIT at 09:30 notes both asks; bids at +30 / +60 min and 15:10 give the P&L; restart-safe."""
+    b = mk(tmp_path)  # default answer: WAIT, low
+    b.on_frame(now=t("09:30"), feed=feed("09:30"), book=Book())
+    assert settle(b, "09:30", {}, Book()) is None and b.position is None
+    opened = [e for e in ledger(b) if e["event"] == "shadow_open"]
+    assert len(opened) == 1 and opened[0]["legs"]["ce"] == {"symbol": CE, "ask": 100.5}
+    assert opened[0]["legs"]["pe"]["ask"] == 95.5 and opened[0]["action"] == "WAIT"
+    b.on_frame(now=t("10:00", 40), feed={}, book=Book(ce=120.0, pe=80.0))  # +30 min mark
+    # restart: a fresh book on the same ledger picks the open shadow up again
+    b2 = mk(tmp_path)
+    b2.on_frame(now=t("10:31"), feed={}, book=Book(ce=130.0, pe=70.0))  # +60 min mark
+    assert len(b2.shadows) == 1
+    b2.on_frame(now=t("15:10"), feed={}, book=Book(ce=90.0, pe=60.0))
+    # a WAIT at 14:01 whose 60-min mark falls after 15:10 only gets 30m + exit (covered by the same code path)
+    done = [e for e in ledger(b2) if e["event"] == "shadow"]
+    assert len(done) == 1 and not b2.shadows
+    wh = done[0]["would_have"]
+    assert set(wh) == {"60m", "exit"}  # the 30m mark was taken before the restart and is never priced late
+    assert wh["60m"]["ce"]["bid"] == 129.5 and wh["60m"]["ce"]["pnl"] > 1500  # (129.5 - 100.5) x 65 less charges
+    assert wh["exit"]["ce"]["pnl"] < 0 and wh["exit"]["pe"]["pnl"] < 0
+    assert not [e for e in ledger(b2) if e["event"] in ("open", "close")]  # never a trade

@@ -380,8 +380,17 @@ RETIRED_PAPER_STRATEGIES = frozenset(
         "weekly_strangle1000",
         "sensex_expiry_eve_strangle",  # retired 14 Nov 2026 (weakest SENSEX variant on BSE prices)
         "sensex_expiry_day_straddle",  # retired 21 Nov 2026 (not proven on BSE prices)
-        # expiry_eve_strangle (retired 21 Nov) joins this list once its open 20 Nov position has closed (23 Nov).
+        "expiry_eve_strangle",  # retired 21 Nov 2026; its last position closed 23 Nov
         "agent_paper",  # retired 15 Nov 2026 (AGENT_RETIRED)
+        # retired 1-2 Dec 2026 (operator's call, shrink to the expiry-selling core)
+        "chain_scalp",
+        "llm_buyer",
+        "us_fade",
+        "stretch_1400",
+        "stretch_060_1510",
+        "sensex_expiry_day_strangle",
+        "daily_strangle_05",
+        "daily_premium50",
     }
 )
 
