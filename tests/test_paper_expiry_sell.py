@@ -359,3 +359,54 @@ def test_daily_premium50_picks_otm_legs_near_fifty_and_day_stop_closes_everythin
     out = frame(b, t(EVE, "11:00"), chain(bump={pe["symbol"]: pe["entry"] * 1.29}))  # put +29%: under its leg stop
     assert out["event"] == "close" and out["reason"] == "day_stop" and b.position is None
     assert out["pnl"] <= -2000 + 200  # closed at the first frame past -Rs 2,000 (fills at bid/ask)
+
+
+def afternoon(tmp_path: Path) -> PaperExpirySell:
+    from atlas_lite.paper_expiry_sell import BOOKS
+
+    cfg = BOOKS["expiry_afternoon_straddle"]
+    return PaperExpirySell(path=tmp_path / "aft.jsonl", strategy="expiry_afternoon_straddle", sessions=cfg["sessions"],
+                           dist=cfg["dist"], wing_pct=cfg["wing_pct"], stop=cfg["stop"], min_vix=cfg["min_vix"],
+                           entry_at=cfg["entry_at"], entry_closed=cfg["entry_closed"], exit_at=cfg["exit_at"])
+
+
+def test_expiry_afternoon_straddle_sells_atm_at_1300_and_buys_back_at_1510(tmp_path: Path) -> None:
+    from atlas_lite.paper_expiry_sell import BOOKS
+
+    cfg = BOOKS["expiry_afternoon_straddle"]
+    assert (cfg["sessions"], cfg["dist"], cfg["wing_pct"], cfg["stop"], cfg["min_vix"]) == (0, 0.0, None, 1.0, None)
+    b = afternoon(tmp_path)
+    assert frame(b, t(EVE, "13:05"), chain()) is None  # not expiry day
+    assert frame(b, t("2026-11-03", "09:17"), chain()) is None  # morning: not this book
+    assert frame(b, t("2026-11-03", "12:59"), chain()) is None
+    ev = frame(b, t("2026-11-03", "13:00"), chain(), vix=None)  # no VIX gate
+    assert ev and ev["event"] == "open" and ev["qty"] == 65 and "13:00 entry" in ev["reason"]
+    assert [(x["strike"], x["opt"], x["sign"]) for x in ev["legs"]] == [(23000, "CE", -1), (23000, "PE", -1)]
+    assert ev["legs"][0]["fill"] == ev["legs"][0]["entry"] - 0.5  # sold at the bid
+    assert frame(b, t("2026-11-03", "15:09"), chain(scale=0.5)) is None  # still held at 15:09
+    close = frame(b, t("2026-11-03", "15:10"), chain(scale=0.5))
+    assert close and close["event"] == "close" and close["reason"] == "expiry" and close["pnl"] > 0
+    assert frame(b, t("2026-11-03", "15:11"), chain()) is None  # one trade per expiry
+    snap = b.snapshot()
+    assert snap["entry_at"] == "13:00" and snap["exit_at"] == "15:10"
+
+
+def test_expiry_afternoon_straddle_entry_window_and_leg_stop_at_double(tmp_path: Path) -> None:
+    late = afternoon(tmp_path / "late")
+    assert frame(late, t("2026-11-03", "13:15"), chain()) is None  # window 13:00-13:15 closed
+    b = afternoon(tmp_path)
+    frame(b, t("2026-11-03", "13:02"), chain())
+    ce = b.position.legs[0]
+    assert frame(b, t("2026-11-03", "13:30"), chain(bump={ce.symbol: ce.entry * 1.6})) is None  # +60%: no stop
+    ev = frame(b, t("2026-11-03", "14:00"), chain(bump={ce.symbol: ce.entry * 2.0}))
+    assert ev and ev["event"] == "leg_stop" and ev["leg"] == ce.symbol
+    again = afternoon(tmp_path)  # restart keeps the stopped leg and the open put
+    assert again.position is not None and again.position.legs[0].exit is not None
+
+
+def test_morning_books_keep_their_0916_and_1514_times(tmp_path: Path) -> None:
+    b = day(tmp_path)
+    assert (b.entry_at, b.entry_closed, b.exit_at) == ((9, 16), (9, 30), (15, 14))
+    frame(b, t("2026-11-03", "09:17"), chain())
+    assert frame(b, t("2026-11-03", "15:10"), chain()) is None  # not closed at 15:10
+    assert frame(b, t("2026-11-03", "15:14"), chain())["reason"] == "expiry"

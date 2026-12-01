@@ -76,6 +76,7 @@ KNOWN_BOOKS = (
     "llm_buy_v2",
     "daily_strangle_05",
     "daily_premium50",
+    "expiry_afternoon_straddle",
 )
 
 # Retired after the 2026-10-30 paper review (or never past paper; short_iron_condor and iron_fly on 6 Nov). Their

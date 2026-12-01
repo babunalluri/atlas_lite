@@ -90,6 +90,15 @@ BOOKS: dict[str, dict[str, Any]] = {
     "daily_premium50": {"index": "nifty", "ledger": "paper_daily_premium50.jsonl", "sessions": 0, "dist": 0.0,
                         "wing_pct": None, "stop": 0.3, "min_vix": None, "kind": "daily", "target_premium": 50.0,
                         "day_stop_rs": 2000.0, "name": "Daily ₹50-premium strangle (non-expiry days)"},
+    # 1 Dec 2026 (operator's call): NIFTY expiry-afternoon straddle sale. Real quotes (recorder depth tape), all 8 expiries
+    # 6 Oct - 23 Nov 2026: sell the ATM CE+PE at the bids at 13:00, buy back at the asks at 15:10, Kite charges:
+    # +Rs 1,578 a lot, 8/8 won, worst +Rs 518 (scratchpad sell_scalp_real.py). Model: +Rs 3,259 a day since the closing
+    # auction (11/14) but -Rs 1,590 in 2024 - Jul 2026, so the edge is a closing-auction-era effect. Leg stop +100%:
+    # the worst leg rise in the 8 days was +60% (a +50% stop would have cut 3 winning days).
+    "expiry_afternoon_straddle": {"index": "nifty", "ledger": "paper_expiry_afternoon_straddle.jsonl", "sessions": 0,
+                                  "dist": 0.0, "wing_pct": None, "stop": 1.0, "min_vix": None,
+                                  "entry_at": (13, 0), "entry_closed": (13, 15), "exit_at": (15, 10),
+                                  "name": "Expiry-afternoon straddle 13:00 → 15:10"},
 }
 
 
@@ -149,6 +158,9 @@ class PaperExpirySell:
     lot_size: int = DEFAULT_LOT_SIZE
     name: str = ""
     retired: bool = False  # no new trades; an open position still runs to its stops or the expiry close
+    entry_at: tuple[int, int] = ENTRY_AT  # entry window [entry_at, entry_closed) and the expiry-day close (IST)
+    entry_closed: tuple[int, int] = ENTRY_CLOSED
+    exit_at: tuple[int, int] = EXIT_AT
     position: ExpiryPosition | None = None
     entered_for: str = ""  # expiry already entered (one trade per weekly expiry)
     last_reject: str | None = None
@@ -302,7 +314,8 @@ class PaperExpirySell:
         return nearest(ces, F * (1 + self.dist)), nearest(pes, F * (1 - self.dist))
 
     def _open_reason(self, lots: int, vix: float | None) -> str:
-        return (f"{self.sessions} session(s) to expiry, short ±{self.dist:.1%}"
+        when = "" if self.entry_at == ENTRY_AT else f"{self.entry_at[0]:02d}:{self.entry_at[1]:02d} entry, "
+        return (f"{when}{self.sessions} session(s) to expiry, short ±{self.dist:.1%}"
                 + (f", wings {self.wing_pct:.0%}" if self.wing_pct else ", no wings") + f", {lots} lot(s) at VIX {vix}")
 
     # ---- stops / close ----
@@ -379,7 +392,7 @@ class PaperExpirySell:
                 return self._close(now, book, "expiry_missed")
             if not _is_nse_trading_day(today) or not hm_ge(now, MARKET_OPEN) or not hm_lt(now, MARKET_CLOSE):
                 return None
-            if today == exp and hm_ge(now, EXIT_AT):
+            if today == exp and hm_ge(now, self.exit_at):
                 return self._close(now, book, "expiry")
             out = None
             for leg in pos.legs:
@@ -400,7 +413,7 @@ class PaperExpirySell:
             self.last_reject = None
         if self.entered_for == expiry.isoformat():
             return None
-        if not hm_ge(now, ENTRY_AT) or hm_ge(now, ENTRY_CLOSED):
+        if not hm_ge(now, self.entry_at) or hm_ge(now, self.entry_closed):
             return None
         if sessions_until(today, expiry) != self.sessions:
             return None
@@ -415,6 +428,7 @@ class PaperExpirySell:
             "ok": True, "mode": "paper", "live_orders": False, "enabled": True, "book": self.strategy,
             "name": self.name or BOOKS.get(self.strategy, {}).get("name", self.strategy),
             "sessions": self.sessions, "min_vix": self.min_vix, "size_up_vix": self.size_up_vix,
+            "entry_at": f"{self.entry_at[0]:02d}:{self.entry_at[1]:02d}", "exit_at": f"{self.exit_at[0]:02d}:{self.exit_at[1]:02d}",
             "last_reject": self.last_reject, "position": None, "retired": self.retired,
         }
         if pos is not None:
@@ -512,7 +526,7 @@ class PaperDailySell(PaperExpirySell):
                 return self._close(now, book, "day_missed")
             if not _is_nse_trading_day(today) or not hm_ge(now, MARKET_OPEN) or not hm_lt(now, MARKET_CLOSE):
                 return None
-            if hm_ge(now, EXIT_AT):
+            if hm_ge(now, self.exit_at):
                 return self._close(now, book, "day_close")
             out = None
             for leg in pos.legs:
@@ -537,7 +551,7 @@ class PaperDailySell(PaperExpirySell):
             self.last_reject = None
         if self.entered_day == today.isoformat():
             return None
-        if not hm_ge(now, ENTRY_AT) or hm_ge(now, ENTRY_CLOSED):
+        if not hm_ge(now, self.entry_at) or hm_ge(now, self.entry_closed):
             return None
         if expiry <= today:
             self.last_reject = "expiry_day"  # the expiry books trade today; this book only on other days

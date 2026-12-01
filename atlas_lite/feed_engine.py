@@ -298,7 +298,7 @@ MARK_LABELS: dict[str, str] = {
     "llm_buyer": "LLM", "g2t10": "G2T10", "model_vote": "Vote", "us_fade": "US-fade", "stretch_1400": "14:00 stretch", "stretch_060_1510": "Stretch 0.6%", "llm_buy_v2": "LLM V2", "expiry_eve_strangle_1pct": "Eve ±1%", "expiry_eve_strangle": "Eve ±0.5%",
     "expiry_day_straddle": "Exp-day straddle", "sensex_expiry_day_strangle": "SX exp-day ±0.5%",
     "sensex_expiry_day_straddle": "SX exp-day straddle", "daily_strangle_05": "Daily ±0.5%",
-    "daily_premium50": "Daily ₹50",
+    "daily_premium50": "Daily ₹50", "expiry_afternoon_straddle": "Exp 13:00 straddle",
 }
 MARK_EVENTS = frozenset({"open", "close", "partial_close", "leg_stop"})
 _MARKS_LOCK = threading.Lock()  # /api/paper/marks runs in worker threads: one ledger reader at a time
@@ -504,6 +504,10 @@ PAPER_BOOK_GATES: dict[str, tuple[str, str]] = {
     "expiry_day_straddle": (
         "09:16 on expiry day · sell ATM CE+PE · no wings, no VIX gate (tested version, from 21 Nov) · 1 lot",
         "per-leg stop at +50% · else close 15:14",
+    ),
+    "expiry_afternoon_straddle": (
+        "13:00–13:15 on NIFTY expiry day · sell ATM CE+PE at the bids · no wings, no VIX gate · 1 lot (from 1 Dec 2026)",
+        "per-leg stop when a short leg doubles (+100%) · else buy back at 15:10, before the closing auction",
     ),
     "daily_strangle_05": (
         "09:16 on non-expiry trading days · sell CE/PE nearest F ± 0.5% (nearest weekly) · no wings · 1 lot",
@@ -1013,6 +1017,7 @@ class FeedEngine:
                     path=self.data_dir / cfg["ledger"], strategy=name, sessions=cfg["sessions"], dist=cfg["dist"],
                     wing_pct=cfg["wing_pct"], stop=cfg["stop"], min_vix=cfg["min_vix"],
                     lot_size=self._index_option_lot(cfg["index"]), name=cfg["name"], retired=cfg.get("retired", False),
+                    **{k: cfg[k] for k in ("entry_at", "entry_closed", "exit_at") if k in cfg},
                 )
                 if cfg.get("kind") == "daily":  # non-expiry days, closed the same day
                     self._paper_expiry[name] = PaperDailySell(

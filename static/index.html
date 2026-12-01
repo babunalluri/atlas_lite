@@ -2546,6 +2546,9 @@
           <article class="book-card" data-src="expiryDayStraddleLine" data-title="NIFTY expiry-day straddle">
             <div class="history-detail book-src" id="expiryDayStraddleLine">NIFTY expiry-day straddle: —</div>
           </article>
+          <article class="book-card" data-src="expiryAfternoonStraddleLine" data-title="NIFTY expiry-afternoon straddle 13:00 → 15:10">
+            <div class="history-detail book-src" id="expiryAfternoonStraddleLine">NIFTY expiry-afternoon straddle: —</div>
+          </article>
           <article class="book-card" data-src="sensexExpiryDayStrangleLine" data-title="SENSEX expiry-day strangle ±0.5%">
             <div class="history-detail book-src" id="sensexExpiryDayStrangleLine">SENSEX expiry-day strangle ±0.5%: —</div>
           </article>
@@ -7378,7 +7381,8 @@
           (m ? (m.error ? `; margin check failed: ${m.error}` : `; margin ₹${m.required} of ₹${m.available}${m.fits ? " fits" : " does NOT fit"}`) : "") + ")"
         : "";
       if (!pos) {
-        const when = eb.kind === "daily" ? "09:16 on non-expiry days" : (eb.sessions === 0 ? "09:16 on expiry day" : "09:16 the session before expiry");
+        const at = eb.entry_at && eb.entry_at !== "09:16" ? eb.entry_at : "09:16";
+        const when = eb.kind === "daily" ? `${at} on non-expiry days` : (eb.sessions === 0 ? `${at} on expiry day` : `${at} the session before expiry`);
         if (eb.retired) {
           line.textContent = `${name} · RETIRED (no new trades)`;
           return;
@@ -7514,6 +7518,7 @@
         renderExpirySell("expiryEveStrangleLine", paper.expiry_eve_strangle || {});
         renderExpirySell("expiryEveStrangle1pctLine", paper.expiry_eve_strangle_1pct || {});
         renderExpirySell("expiryDayStraddleLine", paper.expiry_day_straddle || {});
+        renderExpirySell("expiryAfternoonStraddleLine", paper.expiry_afternoon_straddle || {});
         renderExpirySell("sensexExpiryDayStrangleLine", paper.sensex_expiry_day_strangle || {});
         renderExpirySell("sensexExpiryDayStraddleLine", paper.sensex_expiry_day_straddle || {});
         renderExpirySell("dailyStrangle05Line", paper.daily_strangle_05 || {});
@@ -8013,7 +8018,7 @@
     const PAPER_SHORT = {
       llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", us_fade: "USfade", stretch_1400: "14stretch", stretch_060_1510: "Str0.6", llm_buy_v2: "LLMv2", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
       expiry_day_straddle: "ExpDay", sensex_expiry_day_strangle: "SX", sensex_expiry_day_straddle: "SXstr",
-      daily_strangle_05: "D0.5%", daily_premium50: "D₹50",
+      daily_strangle_05: "D0.5%", daily_premium50: "D₹50", expiry_afternoon_straddle: "Exp13",
     };
     let paperMarks = { legs: [], events: [] };
     let paperMarksDrawnSig = "";
