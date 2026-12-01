@@ -2158,6 +2158,8 @@
     .live-switch-text strong { color: var(--ink); font-size: 0.8rem; }
     .book-group { margin-top: 10px; }
     .book-group-title { margin: 0 0 6px; font-size: 0.7rem; font-weight: 700; color: var(--muted); }
+    details.book-retired > summary { cursor: pointer; }
+    details.book-retired .live-switches { margin-top: 10px; }
     .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
     .book-card {
       display: flex; flex-direction: column; gap: 8px; min-width: 0;
@@ -2453,7 +2455,7 @@
       <div class="history-head agent-head">
         <div class="agent-title">
           <h2>Trading books</h2>
-          <span class="agent-subtitle" id="agentMeta">Paper books · real Kite orders only where a live switch is on</span>
+          <span class="agent-subtitle" id="agentMeta">Paper books · expiry-selling core · retired books below</span>
         </div>
         <button type="button" class="history-close" id="agentClose">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
@@ -2483,23 +2485,26 @@
         </div>
       </div>
 
-      <h3 class="agent-section-title">Live trading <span>real Kite orders · each switch is good for today only</span></h3>
-      <div class="live-switches">
-        <label class="live-switch" for="llmBuyerPaperToggle" title="LLM option buyer on/off: on = an LLM decides every minute and paper trades are recorded (uses LLM credit); off = no LLM calls, no trades. Stays as set across days.">
-          <input type="checkbox" class="switch-input" id="llmBuyerPaperToggle" />
-          <span class="switch-track" aria-hidden="true"></span>
-          <span class="live-switch-text"><strong>LLM buyer</strong><span id="llmBuyerPaperLabel">Paper (LLM calls)</span></span>
-        </label>
-        <label class="live-switch" for="llmBuyerLiveToggle" title="Real Kite orders for today's LLM option buyer (1 lot ATM CE or PE, −₹1,500 day stop) — requires sign-in and Paper on; good for today only">
-          <input type="checkbox" class="switch-input" id="llmBuyerLiveToggle" />
-          <span class="switch-track" aria-hidden="true"></span>
-          <span class="live-switch-text"><strong>LLM buyer</strong><span id="llmBuyerLiveLabel">Live LLM buyer (today only)</span></span>
-        </label>
-      </div>
-
-      <h3 class="agent-section-title">Books <span>paper unless its live switch is on</span></h3>
-      <section class="book-group" aria-label="Directional">
-        <h4 class="book-group-title">Directional</h4>
+      <h3 class="agent-section-title">Books <span>paper only · expiry-selling core until the 12 Jan 2027 review</span></h3>
+      <section class="book-group" aria-label="Active books">
+        <h4 class="book-group-title">Active</h4>
+        <div class="book-grid">
+          <article class="book-card" data-src="expiryEveStrangle1pctLine" data-title="NIFTY expiry-eve strangle ±1%">
+            <div class="history-detail book-src" id="expiryEveStrangle1pctLine">NIFTY expiry-eve strangle ±1%: —</div>
+          </article>
+          <article class="book-card" data-src="expiryAfternoonStraddleLine" data-title="NIFTY expiry-afternoon straddle 13:00 → 15:10">
+            <div class="history-detail book-src" id="expiryAfternoonStraddleLine">NIFTY expiry-afternoon straddle: —</div>
+          </article>
+          <article class="book-card" data-src="expiryDayStraddleLine" data-title="NIFTY expiry-day straddle">
+            <div class="history-detail book-src" id="expiryDayStraddleLine">NIFTY expiry-day straddle: —</div>
+          </article>
+          <article class="book-card" data-src="modelVoteLine" data-title="Model vote buyer · no LLM">
+            <div class="history-detail book-src" id="modelVoteLine">Model vote buyer · no LLM: —</div>
+          </article>
+        </div>
+      </section>
+      <details class="book-group book-retired">
+        <summary class="book-group-title">Retired · no new trades, ledgers kept (11)</summary>
         <div class="book-grid">
           <article class="book-card" data-src="llmBuyerLine" data-title="LLM buyer · Sonnet 5.5">
             <div class="history-detail book-src" id="llmBuyerLine">LLM buyer · Sonnet 5.5: —</div>
@@ -2509,21 +2514,6 @@
               <dl class="book-inputs-list" id="llmBuyerInputsList"></dl>
             </details>
           </article>
-          <article class="book-card" data-src="modelVoteLine" data-title="Model vote buyer · no LLM">
-            <div class="history-detail book-src" id="modelVoteLine">Model vote buyer · no LLM: —</div>
-          </article>
-          <article class="book-card" data-src="usFadeLine" data-title="US-fade watch · no LLM">
-            <div class="history-detail book-src" id="usFadeLine">US-fade watch · no LLM: —</div>
-          </article>
-          <article class="book-card" data-src="stretchLine" data-title="14:00 stretch watch · no LLM">
-            <div class="history-detail book-src" id="stretchLine">14:00 stretch watch · no LLM: —</div>
-          </article>
-          <article class="book-card" data-src="chainScalpLine" data-title="Chain-mispricing scalp · research · paper">
-            <div class="history-detail book-src" id="chainScalpLine">Chain-mispricing scalp · research · paper: —</div>
-          </article>
-          <article class="book-card" data-src="stretch060Line" data-title="14:00 stretch 0.6% → 15:10 · ATM · no LLM">
-            <div class="history-detail book-src" id="stretch060Line">14:00 stretch 0.6% → 15:10 · ATM · no LLM: —</div>
-          </article>
           <article class="book-card" data-src="llmV2Line" data-title="LLM Buy V2 · Sonnet 5.5">
             <label class="live-switch" for="llmV2PaperToggle" title="LLM Buy V2 on/off: on = Claude Sonnet 5.5 is asked a few times a day and paper trades are recorded (uses LLM credit, about $0.10 a day); off = no LLM calls, no trades, an open paper trade is sold. Paper only, never real orders. Stays as set across days.">
               <input type="checkbox" class="switch-input" id="llmV2PaperToggle" checked />
@@ -2532,22 +2522,20 @@
             </label>
             <div class="history-detail book-src" id="llmV2Line">LLM Buy V2 · Sonnet 5.5: —</div>
           </article>
-        </div>
-      </section>
-      <section class="book-group" aria-label="Expiry-week selling">
-        <h4 class="book-group-title">Expiry-week selling</h4>
-        <div class="book-grid">
+          <article class="book-card" data-src="stretchLine" data-title="14:00 stretch watch · no LLM">
+            <div class="history-detail book-src" id="stretchLine">14:00 stretch watch · no LLM: —</div>
+          </article>
+          <article class="book-card" data-src="stretch060Line" data-title="14:00 stretch 0.6% → 15:10 · ATM · no LLM">
+            <div class="history-detail book-src" id="stretch060Line">14:00 stretch 0.6% → 15:10 · ATM · no LLM: —</div>
+          </article>
+          <article class="book-card" data-src="usFadeLine" data-title="US-fade watch · no LLM">
+            <div class="history-detail book-src" id="usFadeLine">US-fade watch · no LLM: —</div>
+          </article>
+          <article class="book-card" data-src="chainScalpLine" data-title="Chain-mispricing scalp · research · paper">
+            <div class="history-detail book-src" id="chainScalpLine">Chain-mispricing scalp · research · paper: —</div>
+          </article>
           <article class="book-card" data-src="expiryEveStrangleLine" data-title="NIFTY expiry-eve strangle">
             <div class="history-detail book-src" id="expiryEveStrangleLine">NIFTY expiry-eve strangle: —</div>
-          </article>
-          <article class="book-card" data-src="expiryEveStrangle1pctLine" data-title="NIFTY expiry-eve strangle ±1%">
-            <div class="history-detail book-src" id="expiryEveStrangle1pctLine">NIFTY expiry-eve strangle ±1%: —</div>
-          </article>
-          <article class="book-card" data-src="expiryDayStraddleLine" data-title="NIFTY expiry-day straddle">
-            <div class="history-detail book-src" id="expiryDayStraddleLine">NIFTY expiry-day straddle: —</div>
-          </article>
-          <article class="book-card" data-src="expiryAfternoonStraddleLine" data-title="NIFTY expiry-afternoon straddle 13:00 → 15:10">
-            <div class="history-detail book-src" id="expiryAfternoonStraddleLine">NIFTY expiry-afternoon straddle: —</div>
           </article>
           <article class="book-card" data-src="sensexExpiryDayStrangleLine" data-title="SENSEX expiry-day strangle ±0.5%">
             <div class="history-detail book-src" id="sensexExpiryDayStrangleLine">SENSEX expiry-day strangle ±0.5%: —</div>
@@ -2555,11 +2543,6 @@
           <article class="book-card" data-src="sensexExpiryDayStraddleLine" data-title="SENSEX expiry-day straddle">
             <div class="history-detail book-src" id="sensexExpiryDayStraddleLine">SENSEX expiry-day straddle: —</div>
           </article>
-        </div>
-      </section>
-      <section class="book-group" aria-label="Non-expiry-day selling">
-        <h4 class="book-group-title">Non-expiry-day selling</h4>
-        <div class="book-grid">
           <article class="book-card" data-src="dailyStrangle05Line" data-title="Daily strangle ±0.5%">
             <div class="history-detail book-src" id="dailyStrangle05Line">Daily strangle ±0.5%: —</div>
           </article>
@@ -2567,8 +2550,20 @@
             <div class="history-detail book-src" id="dailyPremium50Line">Daily ₹50-premium strangle: —</div>
           </article>
         </div>
-      </section>
-
+        <h3 class="agent-section-title">LLM buyer switches <span>real Kite orders · each switch is good for today only</span></h3>
+        <div class="live-switches">
+          <label class="live-switch" for="llmBuyerPaperToggle" title="LLM option buyer on/off: on = an LLM decides every minute and paper trades are recorded (uses LLM credit); off = no LLM calls, no trades. Stays as set across days.">
+            <input type="checkbox" class="switch-input" id="llmBuyerPaperToggle" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="live-switch-text"><strong>LLM buyer</strong><span id="llmBuyerPaperLabel">Paper (LLM calls)</span></span>
+          </label>
+          <label class="live-switch" for="llmBuyerLiveToggle" title="Real Kite orders for today's LLM option buyer (1 lot ATM CE or PE, −₹1,500 day stop) — requires sign-in and Paper on; good for today only">
+            <input type="checkbox" class="switch-input" id="llmBuyerLiveToggle" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="live-switch-text"><strong>LLM buyer</strong><span id="llmBuyerLiveLabel">Live LLM buyer (today only)</span></span>
+          </label>
+        </div>
+      </details>
 
       <details class="agent-diagnostics agent-gates-box">
         <summary>Book gates · pause or skip a book (Allow / Skip new entries / Pause)</summary>

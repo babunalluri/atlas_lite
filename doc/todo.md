@@ -2,6 +2,12 @@
 
 Checked every trading day. Tick items as done (`[x]`), add new ones with a date. Paper only until an explicit live decision; ₹2.5 lakh margin fits one selling book live.
 
+## Shrink to the expiry-selling core — 2 Dec 2026 (operator's call), review 12 Jan 2027
+
+- [ ] **Active (paper only):** NIFTY expiry-eve strangle ±1%, expiry-afternoon straddle 13:00 → 15:10, expiry-day straddle 09:16 (kept as the comparison for the afternoon book), model vote buyer. Recorders keep running.
+- [x] **Retired 2 Dec (no new trades, ledgers kept):** LLM buyer v1 (paper −₹17,357), LLM Buy V2, 14:00 stretch watch, 14:00 stretch 0.6% → 15:10, US-fade watch (compose defaults now 0); SENSEX expiry-day strangle (−₹4,241 on 2), daily strangle ±0.5% (real 09:16 prices −₹1,553 a day), daily ₹50 premium (backtest ≈ ₹0 a day) (`"retired": True`). Earlier retirements unchanged (long straddles, weekly books, scalpers, agent, chain scalp, NSE-BSE arb). Dashboard: Trading books dialog shows Active, with the rest under a collapsed "Retired" group.
+- [ ] **12 Jan 2027 review:** each active book clearly positive after charges on real fills, with a worst day you can stomach, or off. If none survives, close Atlas (keep the recorders' data).
+
 ## Every trading day (after 15:20)
 
 - [ ] **Scalper v3:** traded at 13:00 on a non-expiry day? Exit reason and P&L on the dashboard.

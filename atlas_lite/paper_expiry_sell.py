@@ -70,9 +70,10 @@ BOOKS: dict[str, dict[str, Any]] = {
     # SENSEX 82,000: expiry-day strangle +-0.5%, +50% leg stop, no wings +Rs 956 / +Rs 1,364 a week (t 2.4 / 4.6,
     # 2024 / 2025-26), worst week -Rs 5k; best of 7 variants and the only one with t >= 2 in both. The expiry-eve
     # strangle (5% wings) was the weakest (-Rs 183 / +Rs 852) and was retired that day (ledger kept).
+    # Retired 2 Dec 2026 (operator's call, shrink to the expiry-selling core): paper -Rs 4,241 on 2 expiries.
     "sensex_expiry_day_strangle": {"index": "sensex", "ledger": "paper_sensex_expiry_day_strangle.jsonl", "sessions": 0,
                                    "dist": 0.005, "wing_pct": None, "stop": 0.5, "min_vix": None,
-                                   "name": "SENSEX expiry-day strangle ±0.5% (no wings)"},
+                                   "name": "SENSEX expiry-day strangle ±0.5% (no wings)", "retired": True},
     # Retired 21 Nov 2026 (operator's call): not proven on real BSE prices (day ATM straddle +Rs 529 / +Rs 1,569 a week,
     # t 0.7 / 3.3: fails 2024). Ledger kept; no new trades.
     "sensex_expiry_day_straddle": {"index": "sensex", "ledger": "paper_sensex_expiry_day_straddle.jsonl", "sessions": 0,
@@ -84,12 +85,14 @@ BOOKS: dict[str, dict[str, Any]] = {
     # (b) the marketfeed-telugu video's rule: OTM call and put priced nearest Rs 50, +30% leg stop, -Rs 2,000 day stop
     #     (1% of ~Rs 2L margin). Same data, no day stop (scratchpad premium_strangle.py): non-expiry +Rs 69 / -Rs 4 a
     #     day: run side by side to compare on real prices.
+    # Both retired 2 Dec 2026 (operator's call): (a) real 09:16 prices -Rs 1,553 a day over 25 days (open-print trap),
+    # paper -Rs 233 on 4 days; (b) backtest ~Rs 0 a day, paper +Rs 1,469 on 4 days (luck-sized). Ledgers kept.
     "daily_strangle_05": {"index": "nifty", "ledger": "paper_daily_strangle_05.jsonl", "sessions": 0, "dist": 0.005,
                           "wing_pct": None, "stop": 1.0, "min_vix": None, "kind": "daily",
-                          "name": "Daily strangle ±0.5% (non-expiry days)"},
+                          "name": "Daily strangle ±0.5% (non-expiry days)", "retired": True},
     "daily_premium50": {"index": "nifty", "ledger": "paper_daily_premium50.jsonl", "sessions": 0, "dist": 0.0,
                         "wing_pct": None, "stop": 0.3, "min_vix": None, "kind": "daily", "target_premium": 50.0,
-                        "day_stop_rs": 2000.0, "name": "Daily ₹50-premium strangle (non-expiry days)"},
+                        "day_stop_rs": 2000.0, "name": "Daily ₹50-premium strangle (non-expiry days)", "retired": True},
     # 1 Dec 2026 (operator's call): NIFTY expiry-afternoon straddle sale. Real quotes (recorder depth tape), all 8 expiries
     # 6 Oct - 23 Nov 2026: sell the ATM CE+PE at the bids at 13:00, buy back at the asks at 15:10, Kite charges:
     # +Rs 1,578 a lot, 8/8 won, worst +Rs 518 (scratchpad sell_scalp_real.py). Model: +Rs 3,259 a day since the closing
