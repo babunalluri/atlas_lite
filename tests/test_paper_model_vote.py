@@ -239,3 +239,24 @@ def test_aggressive_copy_uses_the_top_20pct_cut_no_hurdle_and_its_own_ledger(tmp
     snap = aggr.snapshot()
     assert snap["book"] == AGGR_STRATEGY and "top 20%" in snap["window"] and "hurdle" not in snap["window"]
     assert "top 10%" in main.snapshot()["window"]
+
+
+def test_aggressive_copy_enters_again_after_a_trailing_sl_sale(tmp_path: Path) -> None:
+    # operator's call 2 Dec 2026: the aggressive copy keeps trading after the trailing SL; the main book does not
+    fv = FixedVote("ce")
+    b = PaperModelVote(path=tmp_path / "a.jsonl", models=fv, flat_after_trail=False)  # type: ignore[arg-type]
+    b.on_frame(now=t("10:16"), feed=feed_at("10:16", 25000.0), book=Book())  # buy CE at 25000
+    fv.leg = None
+    b.on_frame(now=t("10:17"), feed=feed_at("10:17", 25100.0), book=Book())  # +100: armed
+    ev = b.on_frame(now=t("10:18"), feed=feed_at("10:18", 25050.0), book=Book(ce=130.0))  # gave back half: sold
+    assert ev and ev["reason"] == "trail_stop" and b.trail_done is None
+    assert ledger(b, votes=True)[-1]["action"] == "sell CE (trailing SL), may enter again"
+    snap = b.snapshot(Book())
+    assert snap["trail"]["done"]["exit"] == 129.5 and snap["trail"]["flat_after"] is False
+    assert "free to enter again" in snap["window"]
+    fv.leg = "pe"
+    ev = b.on_frame(now=t("10:19"), feed=feed_at("10:19", 25050.0), book=Book())
+    assert ev and ev["event"] == "open" and ev["leg"] == "pe" and b.trail is not None  # new trade, new trail
+    again = PaperModelVote(path=tmp_path / "a.jsonl", models=FixedVote(None), flat_after_trail=False)  # type: ignore[arg-type]
+    again.on_frame(now=t("10:20"), feed=feed_at("10:20", 25040.0), book=Book())  # restart: PE trail rebuilt
+    assert again.trail_done is None and again.trail is not None and again.trail["leg"] == "pe"

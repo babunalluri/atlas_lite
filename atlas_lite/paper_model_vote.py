@@ -81,6 +81,9 @@ def paper_model_vote_enabled() -> bool:
 # 2025's readings (the setting until 27 Nov) and no hurdle check. Its own ledger and card, paper only, run side by side
 # with the main book (unchanged) to the 12 Jan 2027 review. Expectation from the offline test: more trades, each
 # below costs on average, so it should lose faster unless the selectivity of the main book is what costs it.
+# 2 Dec 2026 evening (operator's call, after its first trailing-SL win at 11:30 left it idle): the aggressive copy keeps
+# trading after a trailing-SL sale (flat_after_trail=False); the main book still stops for the day.
+AGGR_FLAT_AFTER_TRAIL = False
 AGGR_STRATEGY = "model_vote_aggr"
 AGGR_LEDGER_NAME = "paper_model_vote_aggr.jsonl"
 AGGR_NAME = "Model vote · aggressive (top 20%, no hurdle)"
@@ -178,6 +181,8 @@ class PaperModelVote(PaperG2T10):
     hurdle_min_share: float | None = HURDLE_MIN_SHARE
     last_hurdle: dict[str, Any] | None = None
     conf_cut: float | None = None  # None = ENTRY_CONF_CUT (top 10%); the aggressive copy sets AGGR_CONF_CUT
+    flat_after_trail: bool = True  # False (aggressive copy): new entries allowed after a trailing-SL sale
+    trail_last: dict[str, Any] | None = None  # today's latest trailing-SL sale, for the card
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -249,7 +254,9 @@ class PaperModelVote(PaperG2T10):
         ev = self._close(now, book, "trail_stop")
         if ev is None:  # no quote to sell: try again next candle
             return note
-        self.trail_done = {**ev, "best_move": round(tr["best"], 2), "move": round(move, 2)}
+        self.trail_last = {**ev, "best_move": round(tr["best"], 2), "move": round(move, 2)}
+        if self.flat_after_trail:
+            self.trail_done = self.trail_last
         self.trail = None
         note["trail_stop"] = True
         note["sold"] = ev
@@ -258,7 +265,7 @@ class PaperModelVote(PaperG2T10):
     def _rebuild_trail(self, today: str) -> None:
         """After a restart (or on a new day): today's trailing-SL sale, and the open trade's trail rebuilt from its open
         line and the NIFTY closes in the vote lines since."""
-        self.trail_day, self.trail, self.trail_done = today, None, None
+        self.trail_day, self.trail, self.trail_done, self.trail_last = today, None, None, None
         try:
             lines = self.path.read_text(encoding="utf-8").splitlines() if self.path.is_file() else []
         except OSError:
@@ -273,7 +280,9 @@ class PaperModelVote(PaperG2T10):
                 continue
             kind = ev.get("event")
             if kind == "close" and ev.get("reason") == "trail_stop":
-                self.trail_done = ev
+                self.trail_last = ev
+                if self.flat_after_trail:
+                    self.trail_done = ev
                 tr = None
             elif kind == "open":
                 c0 = ev.get("nifty")  # older open lines lack it: taken from the buy's own vote line below
@@ -299,7 +308,8 @@ class PaperModelVote(PaperG2T10):
         if opened is not None:
             action = (f"sell {str(closed.get('leg') or '').upper()}, " if closed else "") + f"buy {v['leg'].upper()}"
         elif closed is not None and closed.get("reason") == "trail_stop":
-            action = f"sell {str(closed.get('leg') or '').upper()} (trailing SL), flat for the rest of the day"
+            action = f"sell {str(closed.get('leg') or '').upper()} (trailing SL)" + (
+                ", flat for the rest of the day" if self.flat_after_trail else ", may enter again")
         elif closed is not None:
             why = f"no new entries after {LAST_BAR}" if candle > LAST_BAR else f"{v['leg'].upper()} not filled: {self.last_reject}"
             action = f"sell {str(closed.get('leg') or '').upper()} ({why})"
@@ -392,8 +402,9 @@ class PaperModelVote(PaperG2T10):
         snap["trail"] = {"rule": TRAIL_RULE, "arm_pts": TRAIL_ARM_PTS,
                          "open": ({"best": round(self.trail["best"], 2), "armed": self.trail["best"] >= TRAIL_ARM_PTS}
                                   if self.trail is not None and self.trail_done is None else None),
-                         "done": ({k: self.trail_done.get(k) for k in ("ts", "leg", "exit", "pnl", "best_move", "move")}
-                                  if self.trail_done else None)}
+                         "done": ({k: self.trail_last.get(k) for k in ("ts", "leg", "exit", "pnl", "best_move", "move")}
+                                  if self.trail_last else None),
+                         "flat_after": self.flat_after_trail}
         snap["models"] = self.models.version if self.models else None
         snap["last_hurdle"] = self.last_hurdle
         cut = float(getattr(self.models, "conf_cut", ENTRY_CONF_CUT))
@@ -402,6 +413,8 @@ class PaperModelVote(PaperG2T10):
                           + (f", skipped if the 60-min break-even move was reached on < {self.hurdle_min_share:.0%} of past checks"
                              if self.hurdle_min_share is not None else "")
                           + f" · sold (and reversed) on a confident opposite vote · trailing SL from "
-                          f"+{TRAIL_ARM_PTS:.0f} NIFTY pts, sold after giving back half, then flat for the day · else {EXIT_AT}")
+                          f"+{TRAIL_ARM_PTS:.0f} NIFTY pts, sold after giving back half, "
+                          + ("then flat for the day" if self.flat_after_trail else "then free to enter again")
+                          + f" · else {EXIT_AT}")
         return snap
 

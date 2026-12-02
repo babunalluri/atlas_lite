@@ -101,6 +101,7 @@ from atlas_lite.paper_g2t10 import PaperG2T10  # retired 25 Nov 2026; the type s
 from atlas_lite.paper_model_vote import LEDGER_NAME as MODEL_VOTE_LEDGER, PaperModelVote, paper_model_vote_enabled
 from atlas_lite.paper_model_vote import (
     AGGR_CONF_CUT as MODEL_VOTE_AGGR_CUT,
+    AGGR_FLAT_AFTER_TRAIL as MODEL_VOTE_AGGR_FLAT_AFTER_TRAIL,
     AGGR_LEDGER_NAME as MODEL_VOTE_AGGR_LEDGER,
     AGGR_NAME as MODEL_VOTE_AGGR_NAME,
     AGGR_STRATEGY as MODEL_VOTE_AGGR_STRATEGY,
@@ -554,7 +555,8 @@ PAPER_BOOK_GATES: dict[str, tuple[str, str]] = {
     "model_vote_aggr": (
         "09:16–15:00 every minute · same 3 models and vote as model_vote, but top 20% confidence (±0.0288) and no hurdle "
         "check · 1 lot ATM CE or PE · paper only (operator's call 2 Dec 2026, side by side with model_vote)",
-        "same exits: a confident opposite vote sells and reverses · trailing SL from +80 NIFTY pts, half given back · else 15:14",
+        "same exits: a confident opposite vote sells and reverses · trailing SL from +80 NIFTY pts, half given back, then free "
+        "to enter again (operator's call 2 Dec 2026; model_vote stays flat for the day) · else 15:14",
     ),
     "stretch_1400": (
         "14:01 · no LLM · NIFTY >= ±0.75% from the 09:15 open at 14:00 → buy 1 lot of the option 100 pts in the money "
@@ -994,7 +996,7 @@ class FeedEngine:
             self._paper_model_vote_aggr = PaperModelVote(
                 path=self.data_dir / MODEL_VOTE_AGGR_LEDGER, lot_size=self._nifty_option_lot(),
                 strategy=MODEL_VOTE_AGGR_STRATEGY, name=MODEL_VOTE_AGGR_NAME, conf_cut=MODEL_VOTE_AGGR_CUT,
-                hurdle_min_share=None)
+                hurdle_min_share=None, flat_after_trail=MODEL_VOTE_AGGR_FLAT_AFTER_TRAIL)
             self._log.info("model_vote_aggr book: paper, cut %.4f, no hurdle", MODEL_VOTE_AGGR_CUT)
         if paper_us_fade_enabled():  # operator's call 28 Nov 2026: paper watch book, never live
             self._paper_us_fade = PaperUsFade(path=self.data_dir / US_FADE_LEDGER, lot_size=self._nifty_option_lot())
