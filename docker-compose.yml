@@ -100,6 +100,50 @@ services:
       retries: 3
       start_period: 45s
 
-  # Retired 2 Dec 2026 (operator's call): the NSE-BSE arb watcher (scripts/nse_bse_gap_watch.py) and the cash-futures
-  # watcher (scripts/cash_futures_watch.py) had their own services here; both had been idling with their switches off.
-  # The scripts stay in the repo; restore the services from git history (before this commit) to run them again.
+  # Not deployed since 2 Dec 2026 (operator's call): the two watchers below sit in the 'watchers' profile, so the
+  # normal `docker compose up -d` (scripts/deploy-oci.sh) does not start them. Code and config kept as they were.
+
+  # NSE vs BSE gap watcher (scripts/nse_bse_gap_watch.py): paper tracks always; real LIMIT IOC orders
+  # only when ATLAS_LITE_ARB_LIVE_ALLOWED=1 and data/arb_live.json enabled (confirmed ₹500 @ 300 ms).
+  # Day-loss kill: ATLAS_LITE_ARB_LIVE_DAY_STOP (default 2000). Own Kite websocket. Restarts with the
+  # stack; idles after ATLAS_LITE_ARB_UNTIL, or when ATLAS_LITE_ARB_WATCH=0.
+  arb-watch:
+    profiles: ["watchers"]  # not deployed (operator's call 2 Dec 2026); run with: docker compose --profile watchers up -d
+    build: .
+    container_name: atlas-lite-arb
+    restart: unless-stopped
+    command: ["python", "scripts/nse_bse_gap_watch.py", "--until", "${ATLAS_LITE_ARB_UNTIL:-2026-11-06}",
+              "--universe", "${ATLAS_LITE_ARB_UNIVERSE:-data/arb_universe.json}"]
+    environment:
+      KITE_CREDENTIALS_PATH: /secrets/kite_credentials
+      ATLAS_LITE_ARB_WATCH: ${ATLAS_LITE_ARB_WATCH:-1}
+      ATLAS_LITE_ARB_LIVE_ALLOWED: ${ATLAS_LITE_ARB_LIVE_ALLOWED:-0}
+      ATLAS_LITE_ARB_LIVE_DAY_STOP: ${ATLAS_LITE_ARB_LIVE_DAY_STOP:-2000}
+      ATLAS_LITE_ARB_LIVE_AFTER: ${ATLAS_LITE_ARB_LIVE_AFTER:-09:15}
+      ATLAS_LITE_ARB_LIVE_UNTIL: ${ATLAS_LITE_ARB_LIVE_UNTIL:-09:20}
+    volumes:
+      - ./kite_credentials:/secrets/kite_credentials:ro
+      - ./data:/app/data
+    healthcheck:
+      disable: true  # the image's check calls the dashboard on 8090, which this service does not serve
+
+  # Cash-futures spread paper watcher (scripts/cash_futures_watch.py): read-only research, never places
+  # an order. Own Kite websocket (Kite allows 3 per key: engine, arb-watch, this). Also hosts the
+  # 09:15–10:00 pre-open basis book (scripts/preopen_basis_watch.py → data/pob/) on the same socket.
+  # Restarts with the stack; a restart replays the day's event log. Idles after ATLAS_LITE_CF_UNTIL,
+  # or when ATLAS_LITE_CF_WATCH=0. Set ATLAS_LITE_POB_WATCH=0 to disable only the open-window book.
+  cf-watch:
+    profiles: ["watchers"]  # not deployed (operator's call 2 Dec 2026); run with: docker compose --profile watchers up -d
+    build: .
+    container_name: atlas-lite-cf
+    restart: unless-stopped
+    command: ["python", "scripts/cash_futures_watch.py", "--until", "${ATLAS_LITE_CF_UNTIL:-2026-11-13}"]
+    environment:
+      KITE_CREDENTIALS_PATH: /secrets/kite_credentials
+      ATLAS_LITE_CF_WATCH: ${ATLAS_LITE_CF_WATCH:-1}
+      ATLAS_LITE_POB_WATCH: ${ATLAS_LITE_POB_WATCH:-1}
+    volumes:
+      - ./kite_credentials:/secrets/kite_credentials:ro
+      - ./data:/app/data
+    healthcheck:
+      disable: true

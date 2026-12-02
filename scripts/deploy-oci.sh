@@ -79,7 +79,7 @@ if "${SSH[@]}" "test -f ${REMOTE_DIR}/.env"; then
 fi
 
 echo "→ Building and starting Atlas Lite"
-"${SSH[@]}" "cd ${REMOTE_DIR} && docker compose up -d --build --remove-orphans"  # removed services (e.g. the retired watchers) stop
+"${SSH[@]}" "cd ${REMOTE_DIR} && docker compose up -d --build"
 
 if [[ "$STOP_ATLAS" == "1" ]]; then
   echo "→ Stopping full Atlas stack (docker compose down in ~/atlas)"
