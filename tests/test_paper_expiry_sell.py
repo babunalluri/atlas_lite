@@ -410,3 +410,46 @@ def test_morning_books_keep_their_0916_and_1514_times(tmp_path: Path) -> None:
     frame(b, t("2026-11-03", "09:17"), chain())
     assert frame(b, t("2026-11-03", "15:10"), chain()) is None  # not closed at 15:10
     assert frame(b, t("2026-11-03", "15:14"), chain())["reason"] == "expiry"
+
+
+def sensex_eve(tmp_path: Path, skip: tuple[str, ...] = ()) -> PaperExpirySell:
+    from atlas_lite.paper_expiry_sell import BOOKS
+
+    cfg = BOOKS["sensex_eve_close_strangle"]
+    return PaperExpirySell(path=tmp_path / "sxe.jsonl", strategy="sensex_eve_close_strangle", sessions=cfg["sessions"],
+                           dist=cfg["dist"], wing_pct=cfg["wing_pct"], stop=cfg["stop"], min_vix=cfg["min_vix"],
+                           lot_size=20, entry_at=cfg["entry_at"], entry_closed=cfg["entry_closed"],
+                           exit_at=cfg["exit_at"], skip_expiries=skip)
+
+
+def test_sensex_eve_close_strangle_sells_at_1525_holds_overnight_and_closes_at_1514(tmp_path: Path) -> None:
+    from atlas_lite.paper_expiry_sell import BOOKS
+
+    cfg = BOOKS["sensex_eve_close_strangle"]
+    assert (cfg["index"], cfg["sessions"], cfg["dist"], cfg["wing_pct"], cfg["stop"], cfg["min_vix"]) == \
+        ("sensex", 1, 0.005, None, 0.5, None)
+    b = sensex_eve(tmp_path)
+    assert frame(b, t(EVE, "09:17"), chain()) is None  # not a morning book
+    assert frame(b, t(EVE, "15:24"), chain()) is None
+    assert frame(b, t("2026-11-03", "15:25"), chain()) is None  # expiry day itself: not this book
+    ev = frame(b, t(EVE, "15:25"), chain(), vix=None)
+    assert ev and ev["event"] == "open" and ev["qty"] == 20 and "15:25 entry" in ev["reason"]
+    assert [(x["strike"], x["opt"], x["sign"]) for x in ev["legs"]] == [(23100, "CE", -1), (23000 - 100, "PE", -1)]
+    assert all(x["fill"] == x["entry"] - 0.5 for x in ev["legs"])  # sold at the bids
+    pe = b.position.legs[1]
+    again = sensex_eve(tmp_path)  # restart over the night keeps the position
+    assert again.position is not None and again.position.legs[1].symbol == pe.symbol
+    stop = frame(again, t("2026-11-03", "09:15"), chain(bump={pe.symbol: pe.entry * 1.5}))  # gap at the open: +50%
+    assert stop and stop["event"] == "leg_stop" and stop["leg"] == pe.symbol
+    assert frame(again, t("2026-11-03", "15:13"), chain()) is None
+    close = frame(again, t("2026-11-03", "15:14"), chain())
+    assert close and close["event"] == "close" and close["reason"] == "expiry"
+
+
+def test_sensex_eve_close_strangle_entry_window_and_event_night_skip(tmp_path: Path) -> None:
+    late = sensex_eve(tmp_path / "late")
+    assert frame(late, t(EVE, "15:29"), chain()) is None  # window 15:25-15:29 closed
+    skip = sensex_eve(tmp_path / "skip", skip=(EXPIRY.isoformat(),))
+    assert frame(skip, t(EVE, "15:26"), chain()) is None and skip.last_reject == "event_night"
+    assert [e["reason"] for e in ledger(skip)] == ["event_night"]
+    assert frame(skip, t(EVE, "15:27"), chain()) is None and len(ledger(skip)) == 1  # decided once

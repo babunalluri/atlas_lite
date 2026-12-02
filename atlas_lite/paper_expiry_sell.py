@@ -102,6 +102,18 @@ BOOKS: dict[str, dict[str, Any]] = {
                                   "dist": 0.0, "wing_pct": None, "stop": 1.0, "min_vix": None,
                                   "entry_at": (13, 0), "entry_closed": (13, 15), "exit_at": (15, 10),
                                   "name": "Expiry-afternoon straddle 13:00 → 15:10"},
+    # 2 Dec 2026 (operator's call), from the selling search (doc/research/selling-search.md): SENSEX, sell at ~15:25
+    # the session before expiry, ±0.5% strangle, per-leg stop +50%, held over the night to the expiry-day 15:14 close.
+    # Real BSE prices Jan 2024 - Nov 2026 (scratchpad sell_sensex.py), close entries: +Rs 1,043 / +Rs 1,201 a week
+    # (t 3.2 / 3.3) search / test; with sales 3% cheaper and stops 20% worse +Rs 754 / +Rs 999 (t 2.3 / 2.8); 82% of
+    # weeks won, worst week -Rs 17.5k. BSE's close overstated a 15:30 sale by 2-4% on 3 checked eves, so the paper book
+    # sells at the real bid. Not in the sample: an overnight gap of 4-5% would cost ~Rs 65-75k a lot. skip_expiries:
+    # expiry dates whose eve night carries a known event (Budget, election result, ...); empty = trade every week.
+    "sensex_eve_close_strangle": {"index": "sensex", "ledger": "paper_sensex_eve_close_strangle.jsonl", "sessions": 1,
+                                  "dist": 0.005, "wing_pct": None, "stop": 0.5, "min_vix": None,
+                                  "entry_at": (15, 25), "entry_closed": (15, 29), "exit_at": (15, 14),
+                                  "skip_expiries": (),
+                                  "name": "SENSEX eve-close strangle ±0.5% (15:25)"},
 }
 
 
@@ -164,6 +176,7 @@ class PaperExpirySell:
     entry_at: tuple[int, int] = ENTRY_AT  # entry window [entry_at, entry_closed) and the expiry-day close (IST)
     entry_closed: tuple[int, int] = ENTRY_CLOSED
     exit_at: tuple[int, int] = EXIT_AT
+    skip_expiries: tuple[str, ...] = ()  # ISO expiry dates not traded (event nights)
     position: ExpiryPosition | None = None
     entered_for: str = ""  # expiry already entered (one trade per weekly expiry)
     last_reject: str | None = None
@@ -422,6 +435,12 @@ class PaperExpirySell:
             return None
         if not allow_entry:
             self.last_reject = "gate_paused"
+            return None
+        if expiry.isoformat() in self.skip_expiries:  # a known event night: no trade this week
+            self.entered_for = expiry.isoformat()
+            self.last_reject = "event_night"
+            self._append({"event": "skip", "ts": now.isoformat(), "day": now.strftime("%Y-%m-%d"),
+                          "expiry": expiry.isoformat(), "vix": vix, "reason": "event_night"})
             return None
         return self._try_open(now, book, expiry, strikes, option_symbol, atm, vix)
 

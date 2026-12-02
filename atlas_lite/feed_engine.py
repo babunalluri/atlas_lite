@@ -307,6 +307,7 @@ MARK_LABELS: dict[str, str] = {
     "expiry_day_straddle": "Exp-day straddle", "sensex_expiry_day_strangle": "SX exp-day ±0.5%",
     "sensex_expiry_day_straddle": "SX exp-day straddle", "daily_strangle_05": "Daily ±0.5%",
     "daily_premium50": "Daily ₹50", "expiry_afternoon_straddle": "Exp 13:00 straddle",
+    "sensex_eve_close_strangle": "SX eve 15:25 ±0.5%",
 }
 MARK_EVENTS = frozenset({"open", "close", "partial_close", "leg_stop"})
 _MARKS_LOCK = threading.Lock()  # /api/paper/marks runs in worker threads: one ledger reader at a time
@@ -580,6 +581,11 @@ PAPER_BOOK_GATES: dict[str, tuple[str, str]] = {
         "09:16 · no LLM · S&P 500's last session moved >= 1% → buy 1 lot ATM option against it (US up → PE, down → CE) · "
         "paper watch book (weak lead: +5.1 / +16.8 NIFTY pts a day 2019–23 / 2024–26, t < 2)",
         "exit 15:14 · no stop · one trade a day · skipped if the US figure is not in by 09:20",
+    ),
+    "sensex_eve_close_strangle": (
+        "SENSEX (Thu expiry) · 15:25–15:29 the session before expiry · sell CE/PE nearest F ± 0.5% at the bids · no wings "
+        "· 1 lot · paper only (from 2 Dec 2026; first trade the 9 Dec eve; real BSE prices 2024–26: +₹1,043 / +₹1,201 a week, t 3.2 / 3.3)",
+        "held overnight · per-leg stop at +50% · else close 15:14 on expiry day · an overnight gap is the risk",
     ),
     "sensex_expiry_day_strangle": (
         "SENSEX (Thu expiry) · 09:16 on expiry day · sell CE/PE nearest F ± 0.5% · no wings · 1 lot",
@@ -1048,6 +1054,7 @@ class FeedEngine:
                     wing_pct=cfg["wing_pct"], stop=cfg["stop"], min_vix=cfg["min_vix"],
                     lot_size=self._index_option_lot(cfg["index"]), name=cfg["name"], retired=cfg.get("retired", False),
                     **{k: cfg[k] for k in ("entry_at", "entry_closed", "exit_at") if k in cfg},
+                    **({"skip_expiries": tuple(cfg["skip_expiries"])} if cfg.get("skip_expiries") else {}),
                 )
                 if cfg.get("kind") == "daily":  # non-expiry days, closed the same day
                     self._paper_expiry[name] = PaperDailySell(

@@ -2498,6 +2498,9 @@
           <article class="book-card" data-src="expiryDayStraddleLine" data-title="NIFTY expiry-day straddle">
             <div class="history-detail book-src" id="expiryDayStraddleLine">NIFTY expiry-day straddle: —</div>
           </article>
+          <article class="book-card" data-src="sensexEveCloseStrangleLine" data-title="SENSEX eve-close strangle ±0.5% (15:25)">
+            <div class="history-detail book-src" id="sensexEveCloseStrangleLine">SENSEX eve-close strangle ±0.5% (15:25): —</div>
+          </article>
           <article class="book-card" data-src="modelVoteLine" data-title="Model vote buyer · no LLM">
             <div class="history-detail book-src" id="modelVoteLine">Model vote buyer · no LLM: —</div>
           </article>
@@ -7520,6 +7523,7 @@
         renderExpirySell("expiryDayStraddleLine", paper.expiry_day_straddle || {});
         renderExpirySell("expiryAfternoonStraddleLine", paper.expiry_afternoon_straddle || {});
         renderExpirySell("sensexExpiryDayStrangleLine", paper.sensex_expiry_day_strangle || {});
+        renderExpirySell("sensexEveCloseStrangleLine", paper.sensex_eve_close_strangle || {});
         renderExpirySell("sensexExpiryDayStraddleLine", paper.sensex_expiry_day_straddle || {});
         renderExpirySell("dailyStrangle05Line", paper.daily_strangle_05 || {});
         renderExpirySell("dailyPremium50Line", paper.daily_premium50 || {});
@@ -8018,7 +8022,7 @@
     const PAPER_SHORT = {
       llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", model_vote_aggr: "Vote+", us_fade: "USfade", stretch_1400: "14stretch", stretch_060_1510: "Str0.6", llm_buy_v2: "LLMv2", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
       expiry_day_straddle: "ExpDay", sensex_expiry_day_strangle: "SX", sensex_expiry_day_straddle: "SXstr",
-      daily_strangle_05: "D0.5%", daily_premium50: "D₹50", expiry_afternoon_straddle: "Exp13",
+      daily_strangle_05: "D0.5%", daily_premium50: "D₹50", expiry_afternoon_straddle: "Exp13", sensex_eve_close_strangle: "SXeve",
     };
     let paperMarks = { legs: [], events: [] };
     let paperMarksDrawnSig = "";
