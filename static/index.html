@@ -2504,6 +2504,9 @@
           <article class="book-card" data-src="modelVoteLine" data-title="Model vote buyer · no LLM">
             <div class="history-detail book-src" id="modelVoteLine">Model vote buyer · no LLM: —</div>
           </article>
+          <article class="book-card" data-src="supertrend1mLine" data-title="Supertrend(7, 3) · 1-min · stop-and-reverse">
+            <div class="history-detail book-src" id="supertrend1mLine">Supertrend(7, 3) · 1-min · stop-and-reverse: —</div>
+          </article>
           <article class="book-card" data-src="darvasStLine" data-title="Darvas box + Supertrend · afternoon trend days">
             <div class="history-detail book-src" id="darvasStLine">Darvas box + Supertrend · afternoon trend days: —</div>
           </article>
@@ -7142,6 +7145,22 @@
         + (g.last_reject && !p ? ` · ${g.last_reject}` : "");
     }
 
+    // Supertrend(7, 3) 1-min stop-and-reverse (paper only; expected to lose).
+    function renderSupertrend1m(g) {
+      const line = document.getElementById("supertrend1mLine");
+      if (!line) return;
+      const name = g.name || "Supertrend(7, 3) · 1-min · stop-and-reverse";
+      if (!g.enabled) {
+        line.textContent = `${name} · off (ATLAS_LITE_PAPER_SUPERTREND_1M=0)`;
+        return;
+      }
+      const p = g.position;
+      const head = p ? `holding ${String(p.leg || "").toUpperCase()} ${p.strike} @ ${p.fill} · open PnL ${p.open_pnl ?? "—"}` : "FLAT";
+      const dir = g.last_dir ? ` · Supertrend ${g.last_dir} (candle ${g.last_candle})` : "";
+      line.textContent = `${name} · ${head} · today: ${g.trades_today ?? 0} trades, PnL ${g.realized_today ?? 0}${dir}`
+        + (g.last_reject && !p ? ` · ${g.last_reject}` : "");
+    }
+
     // Darvas box + Supertrend (paper only): 15-min box break with the day's trend, out on a Supertrend flip.
     function renderDarvasSt(g) {
       const line = document.getElementById("darvasStLine");
@@ -7531,6 +7550,7 @@
         renderLlmBuyer(paper.llm_buyer || {});
         renderModelVote(paper.model_vote || {});
         renderDarvasSt(paper.darvas_st || {});
+        renderSupertrend1m(paper.supertrend_1m || {});
         renderModelVote(paper.model_vote_aggr || {}, "modelVoteAggrLine", "Model vote · aggressive (top 20%, no hurdle)",
           "ATLAS_LITE_PAPER_MODEL_VOTE_AGGR");
         renderUsFade(paper.us_fade || {});
@@ -8042,7 +8062,7 @@
     // ---- paper positions on the option chain and the chart (display only) ----
     // One selector filters both: "off", "all" or a single book. Kept light: small triangles, P&L only on exits.
     const PAPER_SHORT = {
-      llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", model_vote_aggr: "Vote+", darvas_st: "Darvas", us_fade: "USfade", stretch_1400: "14stretch", stretch_060_1510: "Str0.6", llm_buy_v2: "LLMv2", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
+      llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", model_vote_aggr: "Vote+", darvas_st: "Darvas", supertrend_1m: "ST1m", us_fade: "USfade", stretch_1400: "14stretch", stretch_060_1510: "Str0.6", llm_buy_v2: "LLMv2", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
       expiry_day_straddle: "ExpDay", sensex_expiry_day_strangle: "SX", sensex_expiry_day_straddle: "SXstr",
       daily_strangle_05: "D0.5%", daily_premium50: "D₹50", expiry_afternoon_straddle: "Exp13", sensex_eve_close_strangle: "SXeve",
     };

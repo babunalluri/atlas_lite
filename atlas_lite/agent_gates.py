@@ -72,6 +72,7 @@ KNOWN_BOOKS = (
     "model_vote",
     "model_vote_aggr",
     "darvas_st",
+    "supertrend_1m",
     "us_fade",
     "stretch_1400",
     "stretch_060_1510",
