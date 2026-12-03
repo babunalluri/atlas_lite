@@ -40,6 +40,8 @@ services:
       ATLAS_LITE_PAPER_LLM_BUYER: ${ATLAS_LITE_PAPER_LLM_BUYER:-0}
       # Also retired 2 Dec 2026, same call (option buying: no edge after costs on 7.5 years; ledgers kept). Off unless 1.
       ATLAS_LITE_PAPER_LLM_BUY_V2: ${ATLAS_LITE_PAPER_LLM_BUY_V2:-0}
+      # LLM Buy V3 (3 Dec 2026, operator's call): Gemini 3.1 Pro all session, paper only, ~$0.5/day OpenRouter. On unless 0.
+      ATLAS_LITE_PAPER_LLM_BUY_V3: ${ATLAS_LITE_PAPER_LLM_BUY_V3:-1}
       ATLAS_LITE_PAPER_STRETCH: ${ATLAS_LITE_PAPER_STRETCH:-0}
       ATLAS_LITE_PAPER_STRETCH_060: ${ATLAS_LITE_PAPER_STRETCH_060:-0}
       ATLAS_LITE_PAPER_US_FADE: ${ATLAS_LITE_PAPER_US_FADE:-0}

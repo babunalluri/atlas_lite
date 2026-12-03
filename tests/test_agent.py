@@ -301,7 +301,7 @@ def test_agent_gate_store_pause_blocks_entries(tmp_path: Path) -> None:
     assert "g2t10" not in snap["gates"]  # g2t10 retired 25 Nov 2026
     # 2 Dec 2026 shrink: only the active books are listed.
     assert sorted(snap["gates"]) == ["darvas_st", "expiry_afternoon_straddle", "expiry_day_straddle",
-                                     "expiry_eve_strangle_1pct", "llm_buy_v2", "model_vote", "model_vote_aggr",
+                                     "expiry_eve_strangle_1pct", "llm_buy_v3", "model_vote", "model_vote_aggr",
                                      "sensex_eve_close_strangle", "supertrend_1m"]
 
 

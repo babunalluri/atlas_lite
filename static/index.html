@@ -2504,6 +2504,9 @@
           <article class="book-card" data-src="modelVoteLine" data-title="Model vote buyer · no LLM">
             <div class="history-detail book-src" id="modelVoteLine">Model vote buyer · no LLM: —</div>
           </article>
+          <article class="book-card" data-src="llmV3Line" data-title="LLM Buy V3 · Gemini 3.1 Pro · all day">
+            <div class="history-detail book-src" id="llmV3Line">LLM Buy V3 · Gemini 3.1 Pro · all day: —</div>
+          </article>
           <article class="book-card" data-src="supertrend1mLine" data-title="Supertrend(7, 3) · 1-min · stop-and-reverse">
             <div class="history-detail book-src" id="supertrend1mLine">Supertrend(7, 3) · 1-min · stop-and-reverse: —</div>
           </article>
@@ -2513,7 +2516,12 @@
           <article class="book-card" data-src="modelVoteAggrLine" data-title="Model vote · aggressive (top 20%, no hurdle)">
             <div class="history-detail book-src" id="modelVoteAggrLine">Model vote · aggressive (top 20%, no hurdle): —</div>
           </article>
-          <article class="book-card" data-src="llmV2Line" data-title="LLM Buy V2 · Sonnet 5.5">
+        </div>
+      </section>
+      <details class="book-group book-retired">
+        <summary class="book-group-title">Retired · no new trades, ledgers kept (11)</summary>
+        <div class="book-grid">
+          <article class="book-card" data-src="llmV2Line" data-title="LLM Buy V2 · Sonnet 5.5 (retired 3 Dec 2026)">
             <label class="live-switch" for="llmV2PaperToggle" title="LLM Buy V2 on/off: on = Claude Sonnet 5.5 is asked a few times a day and paper trades are recorded (uses LLM credit, about $0.10 a day); off = no LLM calls, no trades, an open paper trade is sold. Paper only, never real orders. Stays as set across days.">
               <input type="checkbox" class="switch-input" id="llmV2PaperToggle" checked />
               <span class="switch-track" aria-hidden="true"></span>
@@ -2521,11 +2529,6 @@
             </label>
             <div class="history-detail book-src" id="llmV2Line">LLM Buy V2 · Sonnet 5.5: —</div>
           </article>
-        </div>
-      </section>
-      <details class="book-group book-retired">
-        <summary class="book-group-title">Retired · no new trades, ledgers kept (10)</summary>
-        <div class="book-grid">
           <article class="book-card" data-src="llmBuyerLine" data-title="LLM buyer · Sonnet 5.5">
             <div class="history-detail book-src" id="llmBuyerLine">LLM buyer · Sonnet 5.5: —</div>
             <details class="book-inputs" id="llmBuyerInputs" hidden>
@@ -7145,6 +7148,22 @@
         + (g.last_reject && !p ? ` · ${g.last_reject}` : "");
     }
 
+    // LLM Buy V3: Gemini 3.1 Pro asked every 5 min 09:20-14:45 and on setups; code exits (paper only).
+    function renderLlmV3(g) {
+      const line = document.getElementById("llmV3Line");
+      if (!line) return;
+      const name = g.name || "LLM Buy V3 · Gemini 3.1 Pro · all day";
+      if (!g.enabled) { line.textContent = `${name} · off (ATLAS_LITE_PAPER_LLM_BUY_V3=0)`; return; }
+      const p = g.position, d = g.last_decision;
+      const head = p
+        ? `holding ${String(p.leg || "").toUpperCase()} ${p.strike} @ ${p.fill} · open PnL ${p.open_pnl ?? "—"} · wrong beyond ${p.invalidation}`
+          + (p.target ? ` · target ${p.target}` : "") + ` · horizon ${p.horizon_min} min · ${p.day_type || ""}: ${p.thesis || ""}`
+        : (g.asking ? "FLAT · asking Gemini…" : "FLAT");
+      const dec = d ? ` · last ask ${d.hm} (${(d.trigger || []).join(", ")}): ${d.error ? "error " + d.error : `${d.action} · ${d.day_type} · ${d.confidence} · ${d.thesis || ""}`}` : "";
+      line.textContent = `${name} · ${head}${dec} · today: ${g.asks_today ?? 0} asks, ${g.trades_today ?? 0} trades, PnL ${g.realized_today ?? 0}`
+        + (g.last_reject && !p ? ` · ${g.last_reject}` : "");
+    }
+
     // Supertrend(7, 3) 1-min stop-and-reverse (paper only; expected to lose).
     function renderSupertrend1m(g) {
       const line = document.getElementById("supertrend1mLine");
@@ -7551,6 +7570,7 @@
         renderModelVote(paper.model_vote || {});
         renderDarvasSt(paper.darvas_st || {});
         renderSupertrend1m(paper.supertrend_1m || {});
+        renderLlmV3(paper.llm_buy_v3 || {});
         renderModelVote(paper.model_vote_aggr || {}, "modelVoteAggrLine", "Model vote · aggressive (top 20%, no hurdle)",
           "ATLAS_LITE_PAPER_MODEL_VOTE_AGGR");
         renderUsFade(paper.us_fade || {});
@@ -8062,7 +8082,7 @@
     // ---- paper positions on the option chain and the chart (display only) ----
     // One selector filters both: "off", "all" or a single book. Kept light: small triangles, P&L only on exits.
     const PAPER_SHORT = {
-      llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", model_vote_aggr: "Vote+", darvas_st: "Darvas", supertrend_1m: "ST1m", us_fade: "USfade", stretch_1400: "14stretch", stretch_060_1510: "Str0.6", llm_buy_v2: "LLMv2", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
+      llm_buyer: "LLM", g2t10: "G2T10", model_vote: "Vote", model_vote_aggr: "Vote+", darvas_st: "Darvas", supertrend_1m: "ST1m", us_fade: "USfade", stretch_1400: "14stretch", stretch_060_1510: "Str0.6", llm_buy_v2: "LLMv2", llm_buy_v3: "LLMv3", expiry_eve_strangle_1pct: "Eve1%", expiry_eve_strangle: "Eve0.5%",
       expiry_day_straddle: "ExpDay", sensex_expiry_day_strangle: "SX", sensex_expiry_day_straddle: "SXstr",
       daily_strangle_05: "D0.5%", daily_premium50: "D₹50", expiry_afternoon_straddle: "Exp13", sensex_eve_close_strangle: "SXeve",
     };

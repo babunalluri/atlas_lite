@@ -73,6 +73,7 @@ KNOWN_BOOKS = (
     "model_vote_aggr",
     "darvas_st",
     "supertrend_1m",
+    "llm_buy_v3",
     "us_fade",
     "stretch_1400",
     "stretch_060_1510",
@@ -92,7 +93,8 @@ RETIRED_BOOKS = frozenset(
      "g2t10",  # retired 25 Nov 2026 (operator's call)
      # retired 2 Dec 2026 (operator's call, shrink to the expiry-selling core; ledgers kept)
      "llm_buyer", "stretch_1400", "stretch_060_1510", "us_fade",
-     "sensex_expiry_day_strangle", "daily_strangle_05", "daily_premium50"}
+     "sensex_expiry_day_strangle", "daily_strangle_05", "daily_premium50",
+     "llm_buy_v2"}  # retired 3 Dec 2026 (operator's call; replaced by a Gemini 3.1 Pro V3)
 )
 
 BOOK_ALIASES = {
