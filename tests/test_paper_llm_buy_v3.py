@@ -103,3 +103,65 @@ def test_average_price_cross_and_06pct_stretch_triggers(tmp_path: Path) -> None:
     g = feed("11:00", close=25600.0)
     g["bars_today"][-1].update({"c": 25600.0 * 1.0061, "h": 25600.0 * 1.0062})
     assert "stretch_up_0.6pct" in b._triggers("11:00", g["bars_today"], g)
+
+
+class Flag:
+    def __init__(self, on: bool = True) -> None:
+        self.on = on
+
+    def is_enabled(self) -> bool:
+        return self.on
+
+
+def opened(tmp_path: Path, book: Book, answer: dict = BUY) -> PaperLlmBuyV3:
+    b = mk(tmp_path, answer)
+    b.on_frame(now=t("09:20"), feed=feed("09:20"), book=book)
+    ev = settle(b, "09:20", book)
+    assert ev and ev["event"] == "open"
+    return b
+
+
+def test_invalidation_hard_stop_and_trailing_stop(tmp_path: Path) -> None:
+    b = opened(tmp_path / "inv", Book())
+    ev = b.on_frame(now=t("09:22"), feed=feed("09:22", close=25560.0), book=Book(ce=90.0))  # close below 25570
+    assert ev and ev["reason"] == "invalidated"
+    b = opened(tmp_path / "hard", Book())
+    ev = b.on_frame(now=t("09:21", 10), feed={}, book=Book(ce=70.0))  # bid 69.5 <= 100.5 x 0.70
+    assert ev and ev["reason"] == "hard_stop"
+    b = opened(tmp_path / "trail", Book())
+    assert b.on_frame(now=t("09:21", 10), feed={}, book=Book(ce=126.0)) is None  # +25%: trail armed
+    ev = b.on_frame(now=t("09:21", 20), feed={}, book=Book(ce=112.0))  # gave back more than half of the gain
+    assert ev and ev["reason"] == "trail_stop" and ev["pnl"] > 0
+
+
+def test_pause_after_a_loss_late_answer_and_off_switch(tmp_path: Path) -> None:
+    b = opened(tmp_path / "pause", Book())
+    b.on_frame(now=t("09:22"), feed=feed("09:22", close=25560.0), book=Book(ce=90.0))  # a losing exit at 09:22
+    b.on_frame(now=t("09:25"), feed=feed("09:25"), book=Book())
+    assert b.asking is None and b.last_reject == "pause after a loss"
+    b.on_frame(now=t("09:30"), feed=feed("09:30"), book=Book())
+    assert b.asking is not None  # 8 minutes later: asks again
+    late = mk(tmp_path / "late", BUY)
+    late.on_frame(now=t("09:20"), feed=feed("09:20"), book=Book())
+    for _ in range(200):
+        if late._answer is not None:
+            break
+        time.sleep(0.005)
+    late.asking["at"] -= 200  # the answer arrived after ANSWER_MAX_AGE_S
+    assert late.on_frame(now=t("09:23"), feed={}, book=Book()) is None and late.position is None
+    assert late.last_reject == "answer too late"
+    off = PaperLlmBuyV3(path=tmp_path / "off.jsonl", decider=Decider(BUY), macro=lambda: {}, paper_flag=Flag(False))
+    assert off.on_frame(now=t("09:20"), feed=feed("09:20"), book=Book()) is None and off.asking is None
+    assert off.last_reject == "switched off"
+
+
+def test_would_have_log_and_target_on_the_card(tmp_path: Path) -> None:
+    b = mk(tmp_path, {"action": "WAIT", "day_type": "range", "confidence": "low"})
+    b.on_frame(now=t("09:20"), feed=feed("09:20"), book=Book())
+    settle(b, "09:20", Book())
+    lines = [json.loads(x) for x in b.path.read_text().splitlines()]
+    assert [e["event"] for e in lines][-1] == "would_have_open"
+    c = opened(tmp_path / "card", Book())
+    pos = c.snapshot(Book())["position"]
+    assert pos["target"] == 25640.0 and pos["invalidation"] == 25570.0
+    assert "no daily trade cap" in c.snapshot(Book())["window"]

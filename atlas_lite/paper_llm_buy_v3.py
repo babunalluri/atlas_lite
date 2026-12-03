@@ -905,8 +905,9 @@ class PaperLlmBuyV3(PaperG2T10):
         snap["last_decision"] = self.last_decision
         if snap.get("position") is not None:
             p = self.position or {}
-            snap["position"].update({k: p.get(k) for k in ("invalidation", "horizon_min", "thesis", "day_type")})
-        snap["window"] = (f"asks at {', '.join(CHECK_TIMES)} and on setups (max {MAX_CALLS_DAY}/day) · entries "
-                          f"{ENTRY_FROM}-{LAST_ENTRY}, max {MAX_TRADES} · code exits: invalidation level, horizon, "
-                          f"trail +{int(TRAIL_ARM_PCT * 100)}%/half back, -{int(HARD_STOP_PCT * 100)}%, {EXIT_AT}")
+            snap["position"].update({k: p.get(k) for k in ("invalidation", "target", "horizon_min", "thesis", "day_type")})
+        snap["window"] = (f"asks every 5 min {CHECK_TIMES[0]}-{CHECK_TIMES[-1]} and on setups (max {MAX_CALLS_DAY}/day) · "
+                          f"entries {ENTRY_FROM}-{LAST_ENTRY}, no daily trade cap, one at a time · code exits: "
+                          f"invalidation level, target, horizon, trail +{int(TRAIL_ARM_PCT * 100)}%/half back, "
+                          f"-{int(HARD_STOP_PCT * 100)}%, {EXIT_AT}")
         return snap
