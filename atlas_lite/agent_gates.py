@@ -71,6 +71,7 @@ KNOWN_BOOKS = (
     "g2t10",
     "model_vote",
     "model_vote_aggr",
+    "darvas_st",
     "us_fade",
     "stretch_1400",
     "stretch_060_1510",
