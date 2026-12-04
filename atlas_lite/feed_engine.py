@@ -113,6 +113,12 @@ from atlas_lite.paper_darvas_st import (
     PaperDarvasST,
     paper_darvas_st_enabled,
 )
+from atlas_lite.paper_size_colour import (
+    LEDGER_NAME as SIZE_COLOUR_LEDGER,
+    NAME as SIZE_COLOUR_NAME,
+    PaperSizeColour,
+    paper_size_colour_enabled,
+)
 from atlas_lite.paper_supertrend_1m import (
     LEDGER_NAME as SUPERTREND_1M_LEDGER,
     NAME as SUPERTREND_1M_NAME,
@@ -323,7 +329,7 @@ def _num(v: Any) -> float | None:
 
 # Short labels for the chain tags and chart markers (paper books that hold options).
 MARK_LABELS: dict[str, str] = {
-    "llm_buyer": "LLM", "g2t10": "G2T10", "model_vote": "Vote", "model_vote_aggr": "Vote+", "darvas_st": "Darvas+ST", "supertrend_1m": "ST 1m", "us_fade": "US-fade", "stretch_1400": "14:00 stretch", "stretch_060_1510": "Stretch 0.6%", "llm_buy_v2": "LLM V2", "llm_buy_v3": "LLM V3", "expiry_eve_strangle_1pct": "Eve ±1%", "expiry_eve_strangle": "Eve ±0.5%",
+    "llm_buyer": "LLM", "g2t10": "G2T10", "model_vote": "Vote", "model_vote_aggr": "Vote+", "darvas_st": "Darvas+ST", "supertrend_1m": "ST 1m", "size_colour": "Size+colour", "us_fade": "US-fade", "stretch_1400": "14:00 stretch", "stretch_060_1510": "Stretch 0.6%", "llm_buy_v2": "LLM V2", "llm_buy_v3": "LLM V3", "expiry_eve_strangle_1pct": "Eve ±1%", "expiry_eve_strangle": "Eve ±0.5%",
     "expiry_day_straddle": "Exp-day straddle", "sensex_expiry_day_strangle": "SX exp-day ±0.5%",
     "sensex_expiry_day_straddle": "SX exp-day straddle", "daily_strangle_05": "Daily ±0.5%",
     "daily_premium50": "Daily ₹50", "expiry_afternoon_straddle": "Exp 13:00 straddle",
@@ -574,6 +580,12 @@ PAPER_BOOK_GATES: dict[str, tuple[str, str]] = {
         "reached on < 30% of past checks (hurdle) · paper only (offline test FAILED: built to watch)",
         "exit by vote: a confident vote for the other side sells and buys that side · trailing SL: from +80 NIFTY pts, sold after giving back half, then flat for the day · else 15:14",
     ),
+    "size_colour": (
+        "every 15 min 10:00–14:30 · option writers' lean (OI added within ±200 pts since 09:20, top / bottom 30% of the "
+        "last 20 days) AND a big next hour expected (≥ 34 pts) → 1 lot ATM CE / PE at the ask · paper only (operator's call "
+        "4 Dec 2026; 2023-24 replay ≈ 2 trades a day, −₹44 a trade; logs every OI reading for the out-of-sample test)",
+        "sold at the bid 60 min after the buy · square-off 15:10 · one at a time, no daily cap",
+    ),
     "supertrend_1m": (
         "Supertrend(7, 3) on 1-min candles, all day · each flip: sell the held option, buy 1 lot ATM CE (up) / PE (down) "
         "at the ask · paper only (operator's call 3 Dec 2026; backtest ≈ −₹2,000 a day, 10–12 trades a day, built to watch)",
@@ -712,6 +724,7 @@ class FeedEngine:
     _paper_model_vote_aggr: PaperModelVote | None = field(default=None, repr=False)
     _paper_darvas_st: PaperDarvasST | None = field(default=None, repr=False)
     _paper_supertrend_1m: PaperSupertrend1m | None = field(default=None, repr=False)
+    _paper_size_colour: PaperSizeColour | None = field(default=None, repr=False)
     _paper_us_fade: PaperUsFade | None = field(default=None, repr=False)
     _paper_stretch: PaperStretch | None = field(default=None, repr=False)
     _paper_stretch_060: PaperStretch060 | None = field(default=None, repr=False)
@@ -1052,6 +1065,10 @@ class FeedEngine:
             self._paper_supertrend_1m = PaperSupertrend1m(path=self.data_dir / SUPERTREND_1M_LEDGER,
                                                           lot_size=self._nifty_option_lot())
             self._log.info("supertrend_1m book: paper, Supertrend(7, 3) 1-min stop-and-reverse")
+        if paper_size_colour_enabled():  # operator's call 4 Dec 2026: paper only, OI colour + size forecast
+            self._paper_size_colour = PaperSizeColour(path=self.data_dir / SIZE_COLOUR_LEDGER,
+                                                      lot_size=self._nifty_option_lot())
+            self._log.info("size_colour book: paper, OI writing flow + big-hour forecast")
         if paper_us_fade_enabled():  # operator's call 28 Nov 2026: paper watch book, never live
             self._paper_us_fade = PaperUsFade(path=self.data_dir / US_FADE_LEDGER, lot_size=self._nifty_option_lot())
         if paper_stretch_enabled():  # operator's call 28 Nov 2026: paper watch book, never live
@@ -1199,6 +1216,8 @@ class FeedEngine:
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_darvas_st)))
         if self._paper_supertrend_1m is not None:
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_supertrend_1m)))
+        if self._paper_size_colour is not None:
+            self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_size_colour)))
         if self._paper_us_fade is not None:  # same loop (ATM symbols); the US figure is fetched in its own thread
             self._tasks.append(asyncio.create_task(self._paper_g2t10_loop(self._paper_us_fade)))
         if self._paper_stretch is not None:  # same loop and feed (today's 1-minute bars, ATM symbols)
@@ -2328,7 +2347,7 @@ class FeedEngine:
         if llm is not None and llm.position is not None:
             out.append((llm.position.symbol, int(llm.position.strike or 0)))
         for g2 in (self._paper_g2t10, self._paper_model_vote, self._paper_model_vote_aggr, self._paper_darvas_st,
-                   self._paper_supertrend_1m,
+                   self._paper_supertrend_1m, self._paper_size_colour,
                    self._paper_us_fade, self._paper_stretch,
                    self._paper_stretch_060, self._paper_llm_buy_v2, self._paper_llm_buy_v3):
             if g2 is not None and isinstance(g2.position, dict) and g2.position.get("symbol"):
@@ -4326,7 +4345,7 @@ class FeedEngine:
                 add_leg("llm_buyer", pos.symbol, pos.strike, pos.leg.upper(), "B", pos.fill)
         for key, g2 in (("g2t10", self._paper_g2t10), ("model_vote", self._paper_model_vote),
                         ("model_vote_aggr", self._paper_model_vote_aggr), ("darvas_st", self._paper_darvas_st),
-                        ("supertrend_1m", self._paper_supertrend_1m),
+                        ("supertrend_1m", self._paper_supertrend_1m), ("size_colour", self._paper_size_colour),
                         ("us_fade", self._paper_us_fade), ("stretch_1400", self._paper_stretch),
                         ("stretch_060_1510", self._paper_stretch_060), ("llm_buy_v2", self._paper_llm_buy_v2),
                         ("llm_buy_v3", self._paper_llm_buy_v3)):
@@ -4355,6 +4374,8 @@ class FeedEngine:
             files["darvas_st"] = self._paper_darvas_st.path
         if self._paper_supertrend_1m is not None:
             files["supertrend_1m"] = self._paper_supertrend_1m.path
+        if self._paper_size_colour is not None:
+            files["size_colour"] = self._paper_size_colour.path
         if self._paper_us_fade is not None:
             files["us_fade"] = self._paper_us_fade.path
         if self._paper_stretch is not None:
@@ -4624,6 +4645,12 @@ class FeedEngine:
             if self._paper_model_vote is not None
             else {"ok": True, "mode": "paper", "enabled": False, "live_orders": False, "book": "model_vote",
                   "name": "Model vote buyer · no LLM"}
+        )
+        body["size_colour"] = (
+            self._paper_size_colour.snapshot(self.book)
+            if self._paper_size_colour is not None
+            else {"ok": True, "mode": "paper", "enabled": False, "live_orders": False, "book": "size_colour",
+                  "name": SIZE_COLOUR_NAME}
         )
         body["supertrend_1m"] = (
             self._paper_supertrend_1m.snapshot(self.book)

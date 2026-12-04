@@ -121,3 +121,30 @@ month in the index), measured in days, not minutes. Intraday, option costs and t
 predictable, but already in the option price, so no short-horizon trade pays either way. Remaining open uses of the size
 forecast: stop widths / skip days for the long-hold selling books (not a buying edge).
 
+## Colour from non-price information (4 Dec night, operator: "use any other logic to find the color")
+
+12. **Open interest** (scratchpad/build_oi_cache.py → data/hf_options/_nifty_oi_15m.pkl, 714 days of minute OI by
+    strike; scratchpad/oi_direction.py; every 15 min 10:00-14:30, follow and fade both counted):
+    - S1 OI walls (near max-PE-OI support → up, near max-CE-OI resistance → down): no colour in SEARCH (+0.1 / +0.3 pts);
+      TEST the opposite way (fade +4.0 pts / 60 min, t 2.3) — unstable. FAIL.
+    - **S2 writing flow (puts written faster than calls within ±200 pts since 09:20 → up): real colour in BOTH periods —
+      60 min +4.1 pts (t 3.7, hit 56%) SEARCH, +4.0 pts (t 1.1, hit 57%) TEST** (TEST has only 215 signals: OI scale
+      changed after the Nov 2024 SEBI lot / expiry rules, so the SEARCH cut-off rarely fires). But +4 pts < ~10 pts
+      option cost: ATM option −₹89 / −₹62 a trade. FAIL as a buy; **a real but small colour signal**.
+    - S3 PCR change: SEARCH +3.7 pts (t 3.2), TEST −1.4 — flipped. FAIL.
+    Open: S2 with a per-day normalisation (fires as often in 2025-26); S2 as a side-chooser for the SELLING books (sell the
+    side writers are adding to) — where a 4-pt lean is worth having and costs are already paid.
+
+12b / 12c (scratchpad/oi_flow_v2.py) — **DATA LIMIT FOUND:** the HF dataset's open interest is complete only to Dec 2024
+(every month 100% of days usable); Jan 2025 – Apr 2026 has 2 usable days in 16 months, May – Jul 2026 a few. So every OI
+"TEST" figure above (study 12's 215 signals, 12b's 150) comes from a handful of days — **OI logic has NO valid
+out-of-sample test in this data.** Kite gives minute OI only for live contracts; our recorder keeps OI for the ATM
+strike only (feed ce_oi / pe_oi, chain PCR), not per strike.
+- 12b S2 re-scaled by trailing-20-day percentiles: 2023-24 60 min +4.6 pts (t 4.2, hit 56%), 30 min +2.1 (t 2.9) —
+  consistent with study 12; 2025-26 untestable.
+- 12c S2 as the side-chooser of the expiry-afternoon straddle (13:00 → 15:10, +100% leg stop), judged on 2023-24 where
+  OI exists: shift ±50 −₹15,317 vs base over 74 expiry days; one side only −₹958; non-expiry days worse too (−₹7.8k /
+  −₹21k). **A 4-pt hourly lean does not help the seller** (stops and gamma swamp it). FAIL.
+Open: record per-strike OI (±200 pts, every minute) from now on in the recorder, and re-test S2 on 2-3 months of fresh
+data (the only clean out-of-sample left).
+
