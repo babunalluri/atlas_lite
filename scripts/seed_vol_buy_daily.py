@@ -30,10 +30,13 @@ async def main() -> None:
     path = ROOT / "data" / "vol_buy_daily.json"
     out = json.loads(path.read_text()) if path.is_file() else {}
     added = 0
+    from datetime import datetime, timezone
+    ist = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    last_ok = ist.date().isoformat() if ist.strftime("%H:%M") >= "15:35" else (ist.date() - timedelta(days=1)).isoformat()
     for r in nifty:
         d = str(r[0])[:10]
-        if d >= date.today().isoformat() or d not in vclose or d in out:
-            continue  # today is written by the book after the close
+        if d > last_ok or d not in vclose or d in out:
+            continue  # today only after the close (else the book writes it at 15:29-15:40)
         out[d] = {"o": float(r[1]), "h": float(r[2]), "l": float(r[3]), "c": float(r[4]), "vix_close": vclose[d]}
         added += 1
     out = dict(sorted(out.items())[-30:])
