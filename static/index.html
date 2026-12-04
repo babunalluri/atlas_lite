@@ -7990,8 +7990,8 @@
 
     function spotStrikeMarker(spot, strike, step) {
       if (spot == null || strike == null) return false;
-      const next = strike + step;
-      return spot >= strike && spot < next;
+      // The strike NEAREST the spot (25,648.5 -> 25,650), not the one below it.
+      return spot >= strike - step / 2 && spot < strike + step / 2;
     }
 
     function formatChainExpiry(expiry) {
