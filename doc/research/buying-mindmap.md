@@ -148,3 +148,28 @@ strike only (feed ce_oi / pe_oi, chain PCR), not per strike.
 Open: record per-strike OI (±200 pts, every minute) from now on in the recorder, and re-test S2 on 2-3 months of fresh
 data (the only clean out-of-sample left).
 
+## Deep research 2 — buying with the trained models (4 Dec night)
+
+13. **Size model vs option price, held to the close** (scratchpad/deep_buy_size.py; forecaster of |NIFTY move to 15:10|
+    trained 2019-22 on NIFTY + VIX only; R = forecast / straddle-implied move; buy ATM straddle or ±200 strangle at
+    09:30-14:00, sell 15:10). First version: 0 cells pass, but non-expiry R deciles slope the right way in TEST (−₹618 →
+    −₹121 per straddle). **Richer forecaster (RICH=1: previous 1 / 5-day range, previous open-close and close-close moves,
+    overnight VIX change, today's range so far vs normal) — chosen after seeing the first run:**
+    - non-expiry straddle, R top 10%: +₹231 (t 1.4) SEARCH / +₹145 (t 0.7) TEST; top 5%: +₹374 / +₹287.
+    - ONE TRADE A DAY (first slot over the cut): top 10% +₹151 / +₹484 (52 test days, 44% won); top 5% +₹321 / +₹1,045
+      (27 test days, 52% won). **Positive in every year 2023, 2024, 2025, 2026** (top 10%: +110 / +180 / +592 / +127).
+    - But t ≈ 0.5-1.5 and long-volatility shaped: top 10% made +₹35,281 over 119 days, only +₹218 without its best 3 days.
+    - Expiry days: no signal (noisy, negative).
+    **Status: LEAD — the first buying signal positive in both periods and every year, with a reason (buy volatility only
+    when a better forecaster expects more movement than the price). Not an edge yet (t < 2, best-days dependent).**
+    Next: replicate on SENSEX options (independent-ish data); exits for the straddle (keep the convex tail); then a
+    paper book if it holds.
+    - **Exits** (scratchpad/deep_buy_exits.py, 48 cells on the top-10% one-a-day signals, picked on SEARCH): target +50% of
+      the straddle with stop −25% → +₹272 / +₹512 a trade (hold-to-close +₹147 / +₹484); total +₹44,894 over 119 days and
+      +₹10,085 without the best 3 days (hold-to-close −₹9). 3 of 48 exits beat hold-to-close in both periods. t ≈ 1.2.
+    - **Robustness** (scratchpad/deep_buy_robust.py; 5 forecaster settings × cut-offs): the top 10% is positive in BOTH
+      periods for all 5 settings with the +50% / −25% exit (+₹192 to +₹599 SEARCH, +₹164 to +₹516 TEST); the top 15–20% is
+      ≈ 0 or negative. The edge lives only in the extreme tail. Rough size: +₹300–500 a trade, ~40 trades a year, 1 lot.
+    - Data limit: real option prices only from Aug 2023 (119 signal days); the forecaster can't be re-tested on older
+      option data (it was trained on 2019-22). More evidence can only come from new days → paper book.
+

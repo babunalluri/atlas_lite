@@ -74,6 +74,7 @@ KNOWN_BOOKS = (
     "darvas_st",
     "supertrend_1m",
     "size_colour",
+    "vol_buy",
     "llm_buy_v3",
     "us_fade",
     "stretch_1400",
