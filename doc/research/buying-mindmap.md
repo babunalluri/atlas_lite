@@ -188,3 +188,9 @@ untested ideas, both from PyPatel:
     a real ATM option bought 09:16 → 15:10 +₹1,714 / +₹682 a trade (2023-24 / 2025-26, t 1.6 / 0.9, medians negative):
     a weak intraday lean (after heavy selling the next day gaps down then recovers?), not an edge.
 
+16. **ai_agent retrained** (scratchpad/ai_agent_retrain.py; the retired ridge-per-action design, 11 of its 12 inputs — PCR
+    dropped, no OI after 2024 — on 42,351 five-minute rows of real option prices, 30-min holds, ₹150 predicted-net gate):
+    it **never chose a buy** (no long CE / PE ever predicted ≥ ₹150 net); its sells: +₹228 in-sample, **−₹142 TEST**
+    (walk-forward −₹63), not better than a random side. Prediction vs outcome correlation on TEST +0.005 / +0.016 (buys),
+    +0.012 / +0.021 (sells) — no skill. REJECT; it stays retired.
+
