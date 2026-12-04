@@ -1,0 +1,123 @@
+# Option buying — mind map (started 4 Dec 2026)
+
+Working map for the search for a buying edge. Each branch: what drives it, what was tested (with the result), what is
+still open. Update it as studies finish. Protocol for every new study: rules frozen before running, real 1-minute option
+prices (HF, Aug 2023 – Jul 2026), search Aug 2023 – Dec 2024, test Jan 2025 – Jul 2026 once, Kite charges, 1 lot.
+
+## The equation
+
+A bought option's P&L over a holding time:
+
+    P&L ≈ delta × NIFTY move my way  +  ½ gamma × move²  +  vega × IV change  −  theta × time  −  spread  −  charges
+
+So a buyer can only win from one of four sources:
+
+1. **Direction** — predicting the sign (and size) of the move better than chance (delta).
+2. **Volatility** — the move is bigger than the option price assumed (gamma, vega): realised > implied.
+3. **Cost** — paying less spread / charges / decay for the same exposure.
+4. **Convexity** — rare large moves that pay many times the premium (tails).
+
+## 1. Direction (delta)
+
+| Branch | Tested | Result |
+|---|---|---|
+| Indicators / chart patterns (Supertrend, Darvas, UT Bot, squeeze, EMA pullback, ICT sweeps / FVG, ADX / DI, volume breakout) | Nov – Dec | all FAIL after costs |
+| Rule scans (1,152 rules; ~110,000 combinations) | 30 Nov | FAIL (best rules die out of sample) |
+| Machine learning on price (14 models, RL, breadth inputs, foundation models) | 26 – 28 Nov | AUC 0.50 – 0.53 = coin flip |
+| LLMs (Sonnet, GPT, Gemini, free models) | Nov – Dec | no edge shown; V3 on paper |
+| Time-of-day drift: afternoon stretch (≥ 0.5 – 0.75% from open at 14:00, follow) | 4 Dec, real prices | **real but small NIFTY drift (+7 to +20 pts a trade, 5 of 6 years)**; ATM / ITM options ≈ 0 in 2025 – 26, futures cost ~15 pts (STT 0.05%) — FAIL |
+| Order flow (aggressor ticks), intraday OI / PCR / max pain | 30 Nov | FAIL |
+| Cross-market: SENSEX spillover, US overnight fade | Nov | FAIL / retired |
+| Results drift (PEAD) — **stocks, shares, 20 – 60 days** | 24 Nov | **PASSED 8 of 8 years (+2.8% a trade vs NIFTY, t 4.8)**; via stock calls FAIL (1 in 18 have options, decay) |
+| **Open:** volatility-conditioned direction (follow only on days the first hour says "trend day") | — | study 5 |
+| **Open:** daily positioning (NSE participant-wise OI: FII index futures / options net change → next-day direction) | — | needs NSE archive download |
+| **Open:** index events with forced flows (index rebalancing, MSCI / FTSE review days at 15:30) | — | few events a year |
+
+## 2. Volatility (gamma / vega): realised > implied?
+
+| Branch | Tested | Result |
+|---|---|---|
+| Long ATM straddle at every 15-min slot × 15 / 30 / 60 min / to 15:14 × expiry / day-before / other (276 cells) | 4 Dec, real prices | **0 of 276 positive in 2025 – 26** — options are over-priced everywhere (variance risk premium) |
+| Buy when IV cheap vs realised; after sellers lose; multi-day; overnight; calendars; event days | 25 – 28 Nov | FAIL |
+| IV pop after spot jumps; IV mean-reversion scalps | 30 Nov | FAIL |
+| **Open:** conditional — days whose first hour is unusually wide (vol clusters; does intraday IV lag it?) | — | study 3 |
+
+## 3. Cost
+
+| Branch | Tested | Result |
+|---|---|---|
+| Deep ITM (delta ~1, little time value, STT on premium only) | 4 Dec | helps a little; no edge to carry |
+| Futures | 3 – 4 Dec | ~₹950 a round trip at today's STT — kills small edges |
+| Debit spreads | 28 Nov | two legs of cost — worse |
+| Passive (limit) buying / market making | 1 Dec | FAIL |
+
+## 4. Convexity (tails)
+
+| Branch | Tested | Result |
+|---|---|---|
+| Long straddles / strangles for tail days | Nov | FAIL (tails too rare to pay the decay) |
+| **Open:** expiry-day afternoon OTM in the direction of a strong day ("zero-hero" with a trend filter) | — | study 4 |
+
+## Where this points
+
+- Unconditional buying loses everywhere: the price of options already includes the average move, plus a premium.
+- A buyer needs a *conditional* edge: a situation where the market under-prices the coming move (vol) or its direction.
+- The only setups that ever passed a pre-set bar were a *selling* premium (expiry-week, SENSEX eve) and a *stock*
+  drift held for weeks (PEAD). Both are slow, structural effects, not intraday patterns.
+
+## Study log (4 Dec 2026 deep-dive)
+
+1. Afternoon stretch on real prices (scratchpad/buy_stretch.py): 0 / 54 cells pass; index drift real but small.
+2. Long straddle atlas (scratchpad/buy_straddle_atlas.py): 0 / 276 cells pay in 2025 – 26.
+3. Wide first hour (top 20% / 10%) or gap ≥ 0.7% → ATM straddle (scratchpad/buy_studies_345.py): 0 / 18 pass;
+   search +₹978 to +₹2,168, test −₹44 to −₹639 a trade.
+4. Expiry-day afternoon momentum, ATM / OTM (same script): 0 / 81 pass; search best +₹904, test −₹533.
+5. Trend-day follow from 10:15 (wide first hour, close near its extreme): 0 / 12 pass; ≈ 0 search, −₹400 to −₹900 test.
+
+**Pattern across 1 – 5: buying made money in 2023 – 24 and loses in 2025 – 26 — every setup.** 2023 – 24 was a strong
+trending market (election year rally and fall); 2025 – 26 is choppier and quieter. The edge looks like the *regime*, not
+the pattern. New branch → **6. Regime timing:** can a real-time measure (trailing realised vs implied volatility, trailing
+trend strength, trailing P&L of a simple buying rule) say when buying works? Must be judged on the regime switch itself.
+
+6. Regime timing (scratchpad/buy_regime.py): previous-20-day trend size, efficiency, own P&L momentum — none separates the
+   good years in advance (own-momentum filter worse). FAIL.
+7. FII / Pro / Client positioning → next day: ALREADY TESTED 23 Nov (inst_flow.py, 1,861 days, REJECTED) — skipped.
+8. **Turn-of-month (scratchpad/buy_turn_of_month.py; NIFTY daily 1995-2026 from Kite) — LEAD, the first of the deep-dive.**
+   Long from the close two days before a month's last trading day (L-2) to the close of the 3rd trading day of the next
+   month (5 days; grid of 9 windows frozen first):
+
+   | Period | TOM avg | normal 5 days | excess t | up |
+   |---|---|---|---|---|
+   | 1995-2005 (unseen when frozen) | +1.16% | −0.29% | 4.1 | 62% |
+   | 2006-2015 (unseen when frozen) | +0.89% | +0.14% | 2.5 | 66% |
+   | 2016-2026 | +0.51% | +0.08% | 2.3 | 58% |
+
+   All 27 window × period cells positive. Futures cost ≈ 0.15% (15 pts + carry). Per-trade sd 2.2% (≈ ±₹36k a lot),
+   worst −4.6% (Sep 2024). **Weak spot: 2024 −0.17%, 2025 −0.09%, 2026 +0.24% — the last three years ≈ 0** (shrinking:
+   1.16 → 0.89 → 0.51 → ~0?). Diagnostic (not used to choose): starting L-4 is stronger (+0.93% 2006-26, t 4.6) — the
+   monthly F&O expiry / rollover week and SIP dates fall there.
+   Open: is it the monthly expiry week rather than the calendar month end? cheapest vehicle (synthetic long CE − PE vs
+   futures vs ITM call) on real option prices; paper book only on the operator's call.
+
+**Map update:** the only buying-side effects that survive are slow and flow-driven (results drift in stocks, turn of
+month in the index), measured in days, not minutes. Intraday, option costs and the volatility premium beat every signal.
+
+## Candle types, images and size (4 Dec night, operator's idea)
+
+9. **Candle-type language model** (scratchpad/candle_tokens.py, ../AI-trader/.venv torch): 696,655 NIFTY 1-min candles
+   → 64 types (k-means on body / wicks / range / gap scaled by ATR + VIX move), 4-layer causal transformer, train 2019-22,
+   test 2025-26. Next type: CE 3.737 vs bigram 3.854 / unigram 3.908, no overfitting (train 3.770). Next 1-min direction
+   AUC 0.540 (bigram 0.526; tiny 1-min reversal). **Next-candle size corr 0.577 vs ATR 0.479 — size is predictable.**
+   15-min direction (probe) AUC 0.508 vs 0.506 baseline; top decile +0.25 / +0.91 pts vs ~10 cost. KILL for direction.
+10. **Chart-image CNN** (scratchpad/candle_images.py; Jiang-Kelly-Xiu style 20-candle images + VIX strip, 207,759
+    images): best VAL AUC 0.515, TEST AUC 0.510, top decile +0.20 / +0.42 pts. KILL.
+11. **Size forecast vs the option price** (scratchpad/size_vs_implied.py; gradient-boosting forecast of |move| over 30 /
+    60 min vs the ATM straddle's implied move, every 15 min on real option prices): R deciles are flat — long straddles
+    lose −₹238 to −₹392, short straddles −₹115 to −₹295 in EVERY decile (TEST). The option price already knows the size
+    as well as our model; and at 30-60 min both sides lose to the round trip (4 legs × spread + charges ≈ ₹250) — the
+    volatility premium is only collectable over longer holds (the selling books hold to the close / overnight). FAIL.
+
+**Map update:** direction from candles — coin flip in every representation (numbers, tokens, images). Size —
+predictable, but already in the option price, so no short-horizon trade pays either way. Remaining open uses of the size
+forecast: stop widths / skip days for the long-hold selling books (not a buying edge).
+
