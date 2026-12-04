@@ -194,3 +194,23 @@ untested ideas, both from PyPatel:
     (walk-forward −₹63), not better than a random side. Prediction vs outcome correlation on TEST +0.005 / +0.016 (buys),
     +0.012 / +0.021 (sells) — no skill. REJECT; it stays retired.
 
+## Literature (4 Dec night) — the famous option-buying papers and what our data says
+
+Global: Coval & Shumway 2001 (ATM straddles lose ~3% a week), Bakshi & Kapadia 2003 (negative volatility risk premium),
+Broadie-Chernov-Johannes 2009, Goyal & Saretto 2009 (buy straddles when realised > implied), Pan & Poteshman 2006
+(signed option volume predicts returns), Boyer & Vorkink 2014 (lottery-like options lose most), Muravyev & Ni 2020
+(options cheap intraday, dear overnight), Beckmeyer-Branger-Gayda 2023 (retail 0DTE loses, ~60% costs),
+Bryzgalova-Pavlova-Sikorskaya 2023. India: SEBI studies 2023-2026 (~9 in 10 individuals lose; FY25 ≈ ₹1.06 lakh crore;
+97% mainly option buyers), Agarwal-Ghosh-Prabhala-Zhao 2025 "Animal Spirits on Steroids" (retail day-trades index
+options, losses near expiry), Bhat-Pandey-Rao 2024 (Muravyev-Ni on NIFTY 2017-20).
+17. **Muravyev & Ni on NIFTY 2023-26** (ATM straddle 09:16 → 15:14): non-expiry gross +₹34 / +₹141 / −₹632 (t −2.6) / +₹168
+    a day (2023 / 24 / 25 / 26), after costs negative every year; expiry worse. The intraday premium is gone. FAIL.
+18. **Literature setups** (scratchpad/literature_setups.py; option volume complete for all 2023-26):
+    - L1 Maurer & Mueller opening put-heavy volume → down: the opposite held in 2023-24 (fade +10.5 pts 09:30-10:30, t 1.9)
+      and vanished in 2025-26 (+2.3, t 0.4); every option version loses. FAIL.
+    - L2 put / call share of the last 15 min: put-heavy → down +3.3 pts / 60 min (t 2.7) in 2023-24, +0.5 (t 0.5) in
+      2025-26; options lose (−₹82 to −₹218). FAIL.
+    - L3 Goyal & Saretto without ML (20-day realised move vs implied): top 10% / 20% straddles −₹299 / −₹601 and −₹484 /
+      −₹511 — worse than nothing. **The plain ratio fails where the trained forecaster (Vol-buy) works: the model is what
+      finds the cheap days.**
+
