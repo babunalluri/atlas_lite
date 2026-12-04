@@ -8932,18 +8932,23 @@
         document.title = `Atlas Lite — ${frame.notebook.label}`;
       }
       renderIndices(frame.indices);
-      document.getElementById("atm").textContent = frame.atm_strike ?? "—";
+      // Display ATM = strike nearest the spot (frame.spot_atm); the books trade the forward ATM (frame.atm_strike).
+      const sa = frame.spot_atm || null;
+      const shownAtm = sa && sa.strike != null ? sa.strike : frame.atm_strike;
+      document.getElementById("atm").textContent = shownAtm ?? "—";
       const atmWrap = document.querySelector(".header-atm");
       if (atmWrap) {
-        atmWrap.title = frame.atm_strike != null ? "Drop ATM on chart" : "ATM";
-        atmWrap.dataset.chartPrice = frame.atm_strike != null ? String(frame.atm_strike) : "";
+        atmWrap.title = shownAtm != null
+          ? `Drop ATM on chart · nearest the spot${frame.atm_strike != null && frame.atm_strike !== shownAtm ? ` · books trade the forward ATM ${frame.atm_strike}` : ""}`
+          : "ATM";
+        atmWrap.dataset.chartPrice = shownAtm != null ? String(shownAtm) : "";
       }
-      const legs = [frame.ce_symbol, frame.pe_symbol]
+      const legs = [sa ? sa.ce_symbol : frame.ce_symbol, sa ? sa.pe_symbol : frame.pe_symbol]
         .filter(Boolean)
         .map(s => String(s).replace(/^NFO:/, ""))
         .join(" · ");
       document.getElementById("legs").textContent = legs;
-      document.getElementById("legs").title = [frame.ce_symbol, frame.pe_symbol].filter(Boolean).join(" · ");
+      document.getElementById("legs").title = [sa ? sa.ce_symbol : frame.ce_symbol, sa ? sa.pe_symbol : frame.pe_symbol].filter(Boolean).join(" · ");
       const t = frame.ticker || {};
       const age = t.last_tick_age_s != null ? t.last_tick_age_s + "s" : "—";
       document.getElementById("feedPath").textContent =
@@ -9007,6 +9012,14 @@
         && (prevPred.iv !== pred30Snap.iv || prevPred.ce !== pred30Snap.ce || prevPred.pe !== pred30Snap.pe || prevPred.expiry !== pred30Snap.expiry)
       ) {
         try { niftyChart.overrideIndicator({ name: "PRED30" }); } catch (_) {}
+      }
+      if (frame.spot_atm) {  // ATM CE / PE tiles show the strike nearest the spot
+        for (const r of rows) {
+          if ((r.id === "ce" || r.id === "pe") && frame.spot_atm[r.id] != null) {
+            r.value = frame.spot_atm[r.id];
+            r.hint = `${r.id.toUpperCase()} ${frame.spot_atm.strike} (nearest the spot)`;
+          }
+        }
       }
       updateStickyTicks(rows, now);
       renderSheet(rows, now, frame.feed || {});

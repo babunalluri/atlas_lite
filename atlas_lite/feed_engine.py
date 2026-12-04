@@ -5521,6 +5521,8 @@ class FeedEngine:
         
         spot = self._spot(runtime)
         atm_strike = runtime.atm.strike if runtime.atm else None
+        if spot is not None and runtime.universe is not None:  # display: the strike nearest the spot (books keep the forward ATM)
+            atm_strike = round_atm_strike(float(spot), int(runtime.universe.strike_step))
         strikes, ce_syms, pe_syms = self._metrics_chain(runtime)
         ce_rows = [self.book.get(s) for s in ce_syms]
         pe_rows = [self.book.get(s) for s in pe_syms]
@@ -5550,6 +5552,19 @@ class FeedEngine:
             "extras": extras,
             "computed_at_ms": int(time.time() * 1000),
         }
+
+    def _spot_atm(self, runtime: Any, spot: Any) -> dict[str, Any] | None:
+        """Display-only ATM: the strike nearest the spot and its CE / PE prices. The books keep `atm_strike`
+        (the synthetic-forward ATM), and recordings keep it too."""
+        try:
+            if spot is None or runtime.universe is None:
+                return None
+            k = round_atm_strike(float(spot), int(runtime.universe.strike_step))
+            ce_sym, pe_sym = runtime.universe.option_symbol(k, "CE"), runtime.universe.option_symbol(k, "PE")
+            return {"strike": k, "ce_symbol": ce_sym, "pe_symbol": pe_sym,
+                    "ce": quote_ltp(self.book.get(ce_sym)), "pe": quote_ltp(self.book.get(pe_sym))}
+        except Exception:  # noqa: BLE001 — display helper, never breaks the frame
+            return None
 
     def build_frame(self, nb: str = "nifty") -> dict[str, Any]:
         """Build frame for a specific notebook (nifty or sensex)."""
@@ -5589,6 +5604,7 @@ class FeedEngine:
             "atm_strike": feed.get("atm"),
             "ce_symbol": feed.get("ce_symbol"),
             "pe_symbol": feed.get("pe_symbol"),
+            "spot_atm": self._spot_atm(runtime, spot),
             "adx_hint": runtime.adx_hint,
             "live_bars": self.live_chart_bars(nb, 2),
             "strategy_hint": hint,
