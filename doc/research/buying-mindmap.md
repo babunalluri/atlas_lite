@@ -173,3 +173,18 @@ data (the only clean out-of-sample left).
     - Data limit: real option prices only from Aug 2023 (119 signal days); the forecaster can't be re-tested on older
       option data (it was trained on 2019-22). More evidence can only come from new days → paper book.
 
+## Ideas from the GitHub repo check (4 Dec night; scratchpad/repo_ideas.py)
+
+Repos read: je-suis-tm/quant-trading, goldspanlabs/optopsy, PyPatel/Options-Trading-Strategies-in-Python,
+mcf-long-short/ibkr-options-volatility-trading, RajeshSivadasan/alice-blue-options-buying, umeshkedimi/ema_vwap,
+himanshisharmaa/Algo-Trading, ayushk2s/IndianOptionsStrategy (independently finds buying loses, short strangle the only
+sound idea, and a look-ahead "100% win" fake), zuxfoucault/optlab-py (VRP real, retail frictions remove it). Only two
+untested ideas, both from PyPatel:
+14. **Buy fear** (VIX spike → long NIFTY 5 / 10 / 20 days; India VIX daily 2009-2026 from Kite →
+    data/kite_history/vix_daily_long.json): no signal beats normal drift with t ≥ 2 in either period; VIX ≥ 22 is above
+    normal in both (+0.65 / +0.82% over 5 days vs +0.33 / +0.26%) but t ≈ 1; worst trades −17% to −34% (2020). FAIL.
+15. **TRIN** (Arms index from the NSE cash bhavcopy, 2015-2026; |z| ≥ 1.5 vs 20 days; high TRIN → long next day):
+    close → close ≈ 0 (t 0.1 / 0.5) — FAIL as a daily signal. Next day 09:15 → 15:10 +0.08% (t 1.7, 261 days 2021-26) and
+    a real ATM option bought 09:16 → 15:10 +₹1,714 / +₹682 a trade (2023-24 / 2025-26, t 1.6 / 0.9, medians negative):
+    a weak intraday lean (after heavy selling the next day gaps down then recovers?), not an edge.
+
