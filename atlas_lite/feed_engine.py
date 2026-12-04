@@ -605,7 +605,7 @@ PAPER_BOOK_GATES: dict[str, tuple[str, str]] = {
         "asks Gemini 3.1 Pro every 5 min 09:20–14:45 and on setups (opening-range break, new day high/low, a cross of the "
         "day's average price, 0.6% stretch, gap fill, VIX jump) · it names the day type, a thesis, the NIFTY level that proves it wrong, a target and a horizon · "
         "1 lot ATM CE or PE, no daily trade cap, one at a time · paper only (operator's call 3 Dec 2026, untested)",
-        "code exits only: a 1-min close beyond the invalidation level (15-50 pts) or at the target, horizon passed while not "
+        "code exits only: a 1-min close beyond the invalidation level (≥ one 15-min ATR, 20-80 pts) or at the target, horizon passed while not "
         "in profit, trailing stop from +20% (half kept), −30%, 15:10",
     ),
     "llm_buy_v2": (

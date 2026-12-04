@@ -12,7 +12,7 @@ OpenRouter: best of four models on Sonnet's 10 hand-picked trades of 12-20 Nov (
 - No daily trade cap (operator: paper); one position at a time; 5 minutes' pause after a losing trade only.
 - A balanced prompt: take clear trend continuations and holding pullbacks, skip 1-5 candle bursts and range days; no
   "most days are WAIT" steer. The answer adds target_nifty (optional): a closed 1-min candle at or beyond it sells.
-- Exits stay code-owned: invalidation (15-50 NIFTY pts), target, horizon (15-90 min) passed while not in profit,
+- Exits stay code-owned: invalidation (at least one 15-min ATR, 20-80 NIFTY pts; operator 4 Dec), target, horizon (15-90 min) passed while not in profit,
   trailing stop (armed at +20%, half the best gain kept), hard stop -30%, 15:10.
 - Off switch: env ATLAS_LITE_PAPER_LLM_BUY_V3=0 (and the card's paper flag file llm_buy_v3_paper.json).
 Cost: about 70-80 asks a day, ~$0.50-0.60 a day on OpenRouter.
@@ -32,12 +32,13 @@ from typing import Any, Callable
 
 from atlas_lite.metrics import quote_bid
 from atlas_lite.kite_charges import kite_nfo_charges
+from atlas_lite.paper_darvas_st import bars_15
 from atlas_lite.paper_g2t10 import PaperG2T10, QuoteSource
 
 STRATEGY = "llm_buy_v3"
 # Prompt version, logged with every ask. v1 28 Nov; v2 30 Nov evening (operator's call): no burst chasing, but follow a
 # day trend held for hours in the afternoon instead of waiting for a pullback (same change as the first buyer's v10).
-PROMPT_VERSION = "v3.1"
+PROMPT_VERSION = "v3.2"
 LEDGER_NAME = "paper_llm_buy_v3.jsonl"
 PAPER_FLAG_NAME = "llm_buy_v3_paper.json"  # the card's on/off switch: off = no LLM calls, no trades (ON if missing)
 NAME = "LLM Buy V3 · Gemini 3.1 Pro · all day"
@@ -57,7 +58,11 @@ AVG_CROSS_FROM, AVG_CROSS_GAP_MIN = "09:45", 30  # average-price cross trigger: 
 GAP_PCT = 0.3
 VIX_JUMP_PTS = 1.0
 NEW_EXTREME_GAP_MIN = 45  # a new day high / low asks again only after this long
-INVALIDATION_MIN_PTS, INVALIDATION_MAX_PTS = 15.0, 50.0
+# Invalidation distance: at least one 15-minute ATR (today's closed 15-min bars, last ATR_15M_BARS), kept within 20-80
+# NIFTY pts (operator, 4 Dec: a fixed 15-50 was stopped by normal noise on a 345-pt day, then the call went right).
+INVALIDATION_MIN_PTS, INVALIDATION_MAX_PTS = 20.0, 80.0
+INVALIDATION_NO_ATR_PTS = 30.0  # before the first 15-min bar closes
+ATR_15M_BARS = 8
 HORIZON_MIN, HORIZON_MAX, HORIZON_DEFAULT = 15, 90, 45
 TRAIL_ARM_PCT, TRAIL_KEEP = 0.20, 0.5
 HARD_STOP_PCT = 0.30
@@ -99,7 +104,7 @@ event_or_vix_spike, late_stretch, reversal, unclear.
 How to decide:
 - BUY only if you can say in one sentence why NIFTY should move your way enough, soon (within horizon_min), and name
   the NIFTY level that proves you wrong (invalidation_nifty: below the price for a CALL, above it for a PUT; code keeps
-  it 15-50 points away). Optionally give target_nifty where you would take the profit.
+  it at least one 15-minute ATR away (nifty.atr_15m_pts) and at most 80 points away). Optionally give target_nifty where you would take the profit.
 - Code sells when a 1-minute candle closes beyond invalidation_nifty, at or beyond target_nifty, when the trade is not
   in profit after horizon_min, at a trailing stop once the option is up 20% (half the best gain kept), at -30%, and at
   15:10. You are not asked while holding.
@@ -288,6 +293,25 @@ def _fmt(key: str, grp: list[dict[str, Any]]) -> str:
     return f"{key} {o:.0f}/{h:.0f}/{lo:.0f}/{c:.0f}"
 
 
+def atr_15m(bars: list[dict[str, Any]], hm: str) -> float | None:
+    """Mean true range of today's last ATR_15M_BARS closed 15-minute bars (from 1-min candles before `hm`)."""
+    one = [b for b in bars if isinstance(b, dict) and b.get("c") is not None and str(b.get("t") or "")[11:16] < hm]
+    closed = [b for b in bars_15(one) if b["end"] <= hm and b["n"] >= 10]
+    if not closed:
+        return None
+    trs, prev = [], None
+    for b in closed:
+        trs.append(max(b["h"] - b["l"], abs(b["h"] - prev), abs(b["l"] - prev)) if prev is not None else b["h"] - b["l"])
+        prev = b["c"]
+    trs = trs[-ATR_15M_BARS:]
+    return sum(trs) / len(trs)
+
+
+def invalidation_floor(atr: float | None) -> float:
+    """The closest the invalidation level may sit: one 15-min ATR, within 20-80 pts (30 before the first bar)."""
+    return min(max(atr if atr is not None else INVALIDATION_NO_ATR_PTS, INVALIDATION_MIN_PTS), INVALIDATION_MAX_PTS)
+
+
 def _target(leg: str, ref: float, tgt: Any) -> float | None:
     """The model's NIFTY target, kept only when it is on the right side of the price at the ask."""
     t = _f(tgt)
@@ -386,6 +410,7 @@ class PaperLlmBuyV3(PaperG2T10):
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     last_decision: dict[str, Any] | None = None
     peak_bid: float = 0.0
+    pending_entry: tuple[dict[str, Any], dict[str, Any]] | None = None  # a BUY that met no quote: retried each second
     _flag_cache: tuple[float, bool] = (0.0, True)
     shadows: list[dict[str, Any]] = field(default_factory=list)  # open would-have records (see SHADOW_MARKS)
 
@@ -463,6 +488,7 @@ class PaperLlmBuyV3(PaperG2T10):
                 with self._lock:
                     self._answer = None
             self.last_reject = "switched off"
+            self.pending_entry = None
             if self.position is not None:
                 return self._close(now, book, "switched_off")
             return None
@@ -470,6 +496,15 @@ class PaperLlmBuyV3(PaperG2T10):
         ev = self._take_answer(now, book)
         if ev is not None:
             return ev
+        if self.pending_entry is not None and self.position is None:
+            ask, out = self.pending_entry
+            if time.monotonic() - ask["at"] > ANSWER_MAX_AGE_S or hm > LAST_ENTRY:
+                self.pending_entry = None
+                self.last_reject = "no quote before the answer expired"
+            else:
+                ev = self._enter(now, ask, out, book)  # sets pending_entry again if the quote is still missing
+                if ev is not None:
+                    return ev
         if self.position is not None:
             ev = self._code_exits(now, hm, book)
             if ev is not None or self.position is None:
@@ -619,7 +654,8 @@ class PaperLlmBuyV3(PaperG2T10):
     def _take_answer(self, now: datetime, book: QuoteSource) -> dict[str, Any] | None:
         asking = self.asking
         ev = self._take_answer_inner(now, book)
-        if asking is not None and self.asking is None and ev is None and self.position is None:
+        if asking is not None and self.asking is None and ev is None and self.position is None \
+                and self.pending_entry is None:
             self._shadow_open(now, asking, book)
         return ev
 
@@ -659,22 +695,27 @@ class PaperLlmBuyV3(PaperG2T10):
         feed = ask["feed"]
         symbol, strike = feed.get(f"{leg}_symbol"), int(feed.get("atm") or 0)
         px = self._buy_px(book, str(symbol)) if symbol else None
+        self.pending_entry = None
         if not symbol or not strike or not px:
-            self.last_reject = "no quote"
+            self.last_reject = "no quote: retrying"
+            self.pending_entry = (ask, out)  # retried every second while the answer is fresh (ANSWER_MAX_AGE_S)
             return None
         ref = float(ask["nifty"])
         inv = _f(out.get("invalidation_nifty"))
         dist = (ref - inv) if (inv is not None and leg == "ce") else (inv - ref) if inv is not None else None
-        if dist is None or dist <= 0:  # missing or on the wrong side: the default distance
-            dist = 30.0
-        dist = min(max(dist, INVALIDATION_MIN_PTS), INVALIDATION_MAX_PTS)
+        atr = atr_15m(ask["feed"].get("bars_today") or [], str(ask["hm"]))
+        floor = invalidation_floor(atr)
+        if dist is None or dist <= 0:  # missing or on the wrong side: the floor
+            dist = floor
+        dist = min(max(dist, floor), INVALIDATION_MAX_PTS)
         level = round(ref - dist if leg == "ce" else ref + dist, 1)
         hz = _f(out.get("horizon_min"))
         horizon = int(min(max(hz if hz else HORIZON_DEFAULT, HORIZON_MIN), HORIZON_MAX))
         qty = int(self.lot_size)
         ev = self._append({"event": "open", "ts": now.isoformat(), "day": self.day, "leg": leg, "symbol": symbol,
                            "strike": strike, "qty": qty, "fill": round(px, 2), "entry": round(px, 2), "side": "long",
-                           "nifty_at_ask": ref, "invalidation": level, "invalidation_asked": inv, "target": _target(leg, ref, out.get("target_nifty")),
+                           "nifty_at_ask": ref, "invalidation": level, "invalidation_asked": inv,
+                           "atr_15m": None if atr is None else round(atr, 1), "invalidation_floor": round(floor, 1), "target": _target(leg, ref, out.get("target_nifty")),
                            "horizon_min": horizon, "thesis": out.get("thesis"), "day_type": out.get("day_type"),
                            "confidence": out.get("confidence"), "trigger": ask["trigger"],
                            "reason": f"{out.get('day_type')}: {out.get('thesis')}"})
@@ -781,18 +822,25 @@ class PaperLlmBuyV3(PaperG2T10):
         c = float(bars[-1]["c"])
         lvl = _f(pos.get("invalidation"))
         if lvl is not None and (c < lvl if pos["leg"] == "ce" else c > lvl):
-            return self._close(now, book, "invalidated")
+            return self._exit_or_retry(now, book, "invalidated")
         tgt = _f(pos.get("target"))
         if tgt is not None and (c >= tgt if pos["leg"] == "ce" else c <= tgt):
-            return self._close(now, book, "target")
+            return self._exit_or_retry(now, book, "target")
         try:
             held = (now - datetime.fromisoformat(str(pos["opened_at"]))).total_seconds() / 60
         except (TypeError, ValueError):
             held = 0
         bid = self._sell_px(book, str(pos["symbol"]))
         if held >= float(pos.get("horizon_min") or HORIZON_DEFAULT) and bid is not None and bid <= float(pos["fill"]):
-            return self._close(now, book, "thesis_timeout")
+            return self._exit_or_retry(now, book, "thesis_timeout")
         return None
+
+    def _exit_or_retry(self, now: datetime, book: QuoteSource, why: str) -> dict[str, Any] | None:
+        """A once-a-minute exit that finds no bid is tried again next second, not next minute."""
+        ev = self._close(now, book, why)
+        if ev is None and self.position is not None:
+            self.done_minute = ""
+        return ev
 
     # ---- what the LLM sees ----
 
@@ -865,6 +913,7 @@ class PaperLlmBuyV3(PaperG2T10):
                       "day_high": round(hi, 1), "day_high_at": str(hi_b["t"])[11:16],
                       "day_low": round(lo, 1), "day_low_at": str(lo_b["t"])[11:16],
                       "day_range_pct": round((hi - lo) / o * 100, 2), "average_price_today": round(avg, 1),
+                      "atr_15m_pts": None if (a15 := atr_15m(bars, hm)) is None else round(a15, 1),
                       "move_5m_pts": back(5), "move_15m_pts": back(15), "move_30m_pts": back(30)},
             "candles_5m_today": candles_5m(bars)[-78:],
             "last_10_candles_1m": [f"{str(b['t'])[11:16]} {float(b['o']):.0f}/{float(b['h']):.0f}/{float(b['l']):.0f}/{float(b['c']):.0f}"

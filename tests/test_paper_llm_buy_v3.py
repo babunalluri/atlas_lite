@@ -165,3 +165,48 @@ def test_would_have_log_and_target_on_the_card(tmp_path: Path) -> None:
     pos = c.snapshot(Book())["position"]
     assert pos["target"] == 25640.0 and pos["invalidation"] == 25570.0
     assert "no daily trade cap" in c.snapshot(Book())["window"]
+
+
+def test_a_buy_that_meets_no_quote_is_retried_while_fresh(tmp_path: Path) -> None:
+    b = mk(tmp_path / "retry", BUY)
+    gone = Book()
+    gone.px.pop(CE)  # the CE quote is missing when the answer lands
+    b.on_frame(now=t("09:20"), feed=feed("09:20"), book=gone)
+    assert settle(b, "09:20", gone) is None and b.position is None
+    assert b.last_reject == "no quote: retrying" and b.pending_entry is not None
+    assert not [x for x in b.path.read_text().splitlines() if '"would_have_open"' in x]  # not logged as a WAIT
+    ev = b.on_frame(now=t("09:20", 50), feed={}, book=Book())  # quote back
+    assert ev and ev["event"] == "open" and ev["leg"] == "ce" and b.pending_entry is None
+    late = mk(tmp_path / "expire", BUY)
+    late.on_frame(now=t("09:20"), feed=feed("09:20"), book=gone)
+    settle(late, "09:20", gone)
+    late.pending_entry[0]["at"] -= 200  # older than ANSWER_MAX_AGE_S
+    assert late.on_frame(now=t("09:23"), feed={}, book=Book()) is None and late.position is None
+    assert late.pending_entry is None and late.last_reject == "no quote before the answer expired"
+
+
+def test_an_invalidation_exit_with_no_bid_retries_next_second(tmp_path: Path) -> None:
+    b = opened(tmp_path / "exit", Book())
+    gone = Book(ce=90.0)
+    gone.px.pop(CE)
+    assert b.on_frame(now=t("09:22"), feed=feed("09:22", close=25560.0), book=gone) is None and b.position
+    ev = b.on_frame(now=t("09:22", 6), feed=feed("09:22", close=25560.0), book=Book(ce=90.0))
+    assert ev and ev["reason"] == "invalidated" and b.position is None
+
+
+def test_invalidation_is_at_least_one_15min_atr_within_20_to_80(tmp_path: Path) -> None:
+    from atlas_lite.paper_llm_buy_v3 import atr_15m, invalidation_floor
+    quiet = feed("10:00")["bars_today"]  # 4-pt candles: ATR well under 20
+    assert atr_15m(quiet, "10:00") is not None and invalidation_floor(atr_15m(quiet, "10:00")) == 20.0
+    assert atr_15m(quiet[:10], "09:25") is None and invalidation_floor(None) == 30.0  # no closed 15-min bar yet
+    f = feed("10:20")
+    for b in f["bars_today"]:  # a wild morning: 60-pt one-minute candles
+        b["h"], b["l"] = b["c"] + 30, b["c"] - 30
+    assert atr_15m(f["bars_today"], "10:20") == 60.0 and invalidation_floor(200.0) == 80.0
+    b = PaperLlmBuyV3(path=tmp_path / "atr.jsonl", decider=Decider(BUY), macro=lambda: {})
+    b.on_frame(now=t("10:20"), feed=f, book=Book())
+    ev = settle(b, "10:20", Book())
+    assert ev and ev["event"] == "open" and ev["invalidation_asked"] == 25570.0
+    assert ev["atr_15m"] == 60.0 and ev["invalidation"] == 25540.0  # 30 pts asked -> widened to one ATR (60)
+    asks = [json.loads(x) for x in b.path.read_text().splitlines() if '"event":"ask"' in x]
+    assert asks[-1]["inputs"]["nifty"]["atr_15m_pts"] == 60.0 and asks[-1]["prompt"] == "v3.2"

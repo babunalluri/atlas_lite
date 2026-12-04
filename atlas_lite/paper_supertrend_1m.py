@@ -36,6 +36,7 @@ class PaperSupertrend1m(PaperG2T10):
     name: str = NAME
     last_dir: bool | None = None
     last_candle: str = ""
+    pending: tuple[str, str] | None = None  # (day, "ce" / "pe"): the last flip's side, until bought
 
     def decision_due(self, now: datetime) -> bool:
         hm = now.strftime("%H:%M")
@@ -59,15 +60,19 @@ class PaperSupertrend1m(PaperG2T10):
         up = supertrend_up(bars, ST_PERIOD, ST_MULT)
         d, prev = up[-1], up[-2]
         self.last_dir, self.last_candle = d, bars[-1]["t"]
-        if d is None or prev is None or d == prev:
-            held = (self.position or {}).get("leg")
-            if held is None or (held == "ce") == bool(d):
-                return None  # no flip, and nothing held against the trend
+        if d is None:
+            return None
         want = "ce" if d else "pe"
+        if prev is not None and d != prev:
+            # A fresh flip: this side stays wanted until it is bought, so a missing quote at the flip minute (for
+            # the sale or the buy) retries instead of leaving the book flat until the next flip (4 Dec, 13:31 flip).
+            self.pending = (today, want)
+        held = (self.position or {}).get("leg")
+        wanted = self.pending == (today, want)
+        if held == want or (held is None and not wanted):
+            return None  # already on the trend's side, or flat with no flip to act on
         out = None
         if self.position is not None:
-            if self.position.get("leg") == want:
-                return None
             out = self._close(now, book, "supertrend_flip")
             if out is None:
                 self.done_minute = ""  # no quote to sell: retry next second
@@ -75,12 +80,13 @@ class PaperSupertrend1m(PaperG2T10):
         if hm > LAST_ENTRY:
             self.last_reject = f"no new entries after {LAST_ENTRY}"
             return out
-        if d is None or prev is None or d == prev:
-            return out  # only enter on a flip
+        if not wanted:
+            return out  # held against the trend without a flip today (e.g. after a restart): sell only
         symbol, strike = feed.get(f"{want}_symbol"), int(feed.get("atm") or 0)
         px = self._buy_px(book, str(symbol)) if symbol else None
         if not symbol or not strike or not px:
             self.last_reject = "no_quote"
+            self.done_minute = ""  # retry the buy next second
             return out
         qty = int(self.lot_size)
         ev = self._append({"event": "open", "ts": now.isoformat(), "day": self.day, "leg": want, "symbol": symbol,
@@ -93,6 +99,7 @@ class PaperSupertrend1m(PaperG2T10):
         self.trades += 1
         self.position = {"leg": want, "symbol": symbol, "strike": strike, "qty": qty, "fill": round(px, 2),
                          "opened_at": now.isoformat()}
+        self.pending = None
         self.last_reject = None
         return ev
 
