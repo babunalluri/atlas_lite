@@ -250,3 +250,14 @@ options, losses near expiry), Bhat-Pandey-Rao 2024 (Muravyev-Ni on NIFTY 2017-20
     a day; 1-min ±5: ~210 a day = −₹26k / −₹29k a day. Target first 45–51% in every version, follow = fade = random,
     cost ≈ ₹130 a trade. Size and OI colour (studies 11–12) don't rescue it: size is priced, colour is +4.6 pts an hour
     (< 1 pt in 5 min). FAIL.
+
+22. **Outside write-up: gap exhaustion + VWAP reversal (A) and compression → expansion (B)** (5 Dec;
+    research/scripts/gap_vwap_squeeze.py; staged as the write-up asks — NIFTY points first, then real options; no
+    historical futures minutes, so VWAP = TWAP on the index 2019-26 and option-volume-weighted on 2023-26).
+    - Stage 2, NIFTY points (2019-22 / 2023-24 / 2025-26, gross): A best +5.5 / +2.0 / −4.7, B best +8.4 / −3.6 / −0.9 —
+      a few points at most against ~15 pts futures cost; random entries with the same exits are within noise of them.
+    - Stage 3, options (non-expiry, ATM or 1 ITM, R-based stop, 1.5R target, 30-45 min or close): A 1 of 48 cells positive
+      in both periods (chosen +₹342 → −₹289, 15 / 20 trades); B 0 of 64, every cell negative in 2023-24.
+    - The write-up's own findings agree with ours (ORB fails; opening reversals shrink after costs). Its staged plan
+      (underlying edge → options → ML ranking) is right, and it stops at stage 2: there is no underlying edge to rank.
+    FAIL.

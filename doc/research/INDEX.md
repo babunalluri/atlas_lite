@@ -72,6 +72,8 @@ Return Predictability?* (JF 2016).
 | Afternoon stretch on real option prices | `buy_stretch.py`, `day_stretch_buy_test.py` | 0 / 54; NIFTY drift real (+7 to +20 pts) but options ≈ ₹0 in 2025-26 | FAIL |
 | 5-min open scalp: side from the previous 5-min candle, exit at ±10 / 20 / 30 NIFTY pts (5 Dec) | `scalp_5m_20pts.py` | ±20: −₹129 / −₹139 a trade, ~25 trades a day = −₹2,900 / −₹3,700 a day; target hit 49% = coin flip; follow = fade = random | FAIL |
 | … same on 1-min candles (`BAR=1`), exit ±5 / 10 / 20 pts (5 Dec) | `scalp_5m_20pts.py` | −₹125 to −₹150 a trade in every version; ±5: ~210 trades a day = −₹26k to −₹29k a day; target hit 45–51% | FAIL |
+| Gap exhaustion + VWAP reversal (outside write-up, Setup A; 5 Dec) | `gap_vwap_squeeze.py` | NIFTY pts 2019-26: best gross +5.5 / +2.0 / −4.7 a trade vs 15 cost, 0 of 12 positive; options: 1 of 48 cells positive both periods, chosen +₹342 → −₹289 (n 15 / 20) | FAIL |
+| Compression → expansion breakout (Setup B; 5 Dec) | `gap_vwap_squeeze.py` | NIFTY pts best gross +8.4 / −3.6 / −0.9; options: 0 of 64 cells positive both periods, every 2023-24 cell negative | FAIL |
 | Buy at 09:15 with a target only | `open_buy_target.py` | Loses | FAIL |
 | Opening long straddle 09:15 → 09:25 | `open_straddle.py` | Loses | FAIL |
 | Session / quote-gap / chain-mispricing scalps | `session_buy_test.py`, `quote_gap_scalp_test.py`, `chain_mispricing_deeper.py` | Deviations real but gone at the next second's prices | FAIL |
