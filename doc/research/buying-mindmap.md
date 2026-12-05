@@ -214,3 +214,32 @@ options, losses near expiry), Bhat-Pandey-Rao 2024 (Muravyev-Ni on NIFTY 2017-20
       −₹511 — worse than nothing. **The plain ratio fails where the trained forecaster (Vol-buy) works: the model is what
       finds the cheap days.**
 
+19. **LightGBM / XGBoost / HMM / IV forecast / risk engine** (research/scripts/greeks_lgbm.py, greeks_stack_v2.py,
+    greeks_stack_search.py; 34,884 five-minute rows of real option prices; inputs: Greeks from real prices — IV, skew,
+    delta, gamma, vega, theta % per hour, gamma-theta breakeven move — realised vol, ADX, efficiency, ranges, gap, VIX,
+    k-means / 3-state HMM regimes, an IV-change forecast):
+    - v1 LightGBM: top 5% of predictions cut the buyer's loss (CE −₹173 → +₹5; straddle −₹400 → −₹27) but no profit;
+      most useful inputs are regime ones (gap, previous ranges, range so far, VIX), Greeks rank lower.
+    - v2 ensemble: PE 60 min +₹223 a trade (t 1.1, 109 trades, median +₹153); CE −₹92; straddle −₹518. IV forecast skill
+      ≈ 0 (corr +0.08). Risk engine: CE drawdown −₹44k → −₹31k, but PE profit +₹24k → +₹9k — it shapes losses only.
+    - v3 search (96 combinations per target, chosen on 3 rolling 2024 folds, judged once on 2025-26): CE winner −₹33
+      (2025 −₹334, 2026 +₹398; walk-forward +₹211, t 0.8); PE and straddle: **no combination positive in all three
+      2024 folds** — v2's PE +₹223 was a lucky configuration. **FAIL — no book.**
+
+20. **Backtest protocol check against the literature** (5 Dec; operator: "is our way of backtesting correct?").
+    Method matches the standard (frozen rules, one-look time split, walk-forward, real costs, random baseline, rolling
+    folds). Gaps: t ≥ 2 is too low for hundreds of tries (Harvey-Liu-Zhu: t ≥ 3), and the 2025-26 test period has been
+    reused by 40+ studies. Applied to what we have:
+    - **Vol-buy, Deflated Sharpe** (research/scripts/vol_buy_dsr.py): 119 trades, +₹377 avg, per-trade Sharpe 0.130,
+      t 1.42, skew +2.0. Expected best-of-N Sharpe from luck alone: 0.125 (N 48, the exit grid only), 0.154 (N ~210, the
+      whole Vol-buy path), 0.181 (N ~1,000, all buying research). **DSR 0.52 / 0.38 / 0.26 — bar 0.95.** Even counting
+      only the final exit grid, Vol-buy's result is what the luckiest of 48 random variants would show. ~535 trades are
+      needed for t 3 at this Sharpe (≈ 13 years at ~40 a year). Keep the paper book (it costs nothing) but read it as
+      unproven; no real money on it.
+    - **v3 search, probability of backtest overfitting** (research/scripts/greeks_stack_pbo.py; 96 combos, quarterly
+      refit, out-of-sample daily P&L Jan 2024 - Jul 2026, 16 blocks, 12,870 halvings): PBO 0.61 CE / 0.59 PE / 0.56
+      straddle — the half-sample winner lands in the bottom half of the other half more often than not. CE: 83 of 96
+      combos positive over 2024-26, but by year 55 / 49 / 81 of 96 with median +₹5 / +₹1 / +₹112 a day — a 2026 effect,
+      not skill. FAIL confirmed.
+    **Conclusion: no buying setup in this research clears the literature's bar. The buying question is closed until
+    one of the reopen conditions in NOT_BUILT.md happens.**

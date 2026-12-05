@@ -10,3 +10,12 @@ data/
 .DS_Store
 
 *.pkl
+
+# research script outputs (rebuildable)
+research/scripts/*.json
+research/scripts/*.pkl
+research/scripts/*.log
+research/scripts/*.npy
+research/scripts/*.txt
+research/scripts/*.csv
+research/scripts/__pycache__/
