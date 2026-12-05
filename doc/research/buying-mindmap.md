@@ -243,3 +243,10 @@ options, losses near expiry), Bhat-Pandey-Rao 2024 (Muravyev-Ni on NIFTY 2017-20
       not skill. FAIL confirmed.
     **Conclusion: no buying setup in this research clears the literature's bar. The buying question is closed until
     one of the reopen conditions in NOT_BUILT.md happens.**
+
+21. **Candle-open scalp, exit at ±N NIFTY pts** (5 Dec; operator: "take position on open, exit 20 points up or down";
+    research/scripts/scalp_5m_20pts.py, `BAR=1` for 1-min): side from the previous candle (follow / fade / coin flip),
+    ATM option, exit at ±N pts or 15:10, one at a time. 5-min ±20: −₹129 / −₹139 a trade, ~25 a day = −₹2,900 / −₹3,700
+    a day; 1-min ±5: ~210 a day = −₹26k / −₹29k a day. Target first 45–51% in every version, follow = fade = random,
+    cost ≈ ₹130 a trade. Size and OI colour (studies 11–12) don't rescue it: size is priced, colour is +4.6 pts an hour
+    (< 1 pt in 5 min). FAIL.

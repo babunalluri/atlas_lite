@@ -70,6 +70,8 @@ Return Predictability?* (JF 2016).
 | NIFTY CE / PE, 1–2 min holds | `nifty_cepe_scalp_search.py` | 66 cells, 0 PASS (+0.4 pt drift ≈ −₹76 a trade) | FAIL |
 | NIFTY CE / PE, full intraday holds | `nifty_cepe_hold_search.py` | 2 PASS, both the 14:00 ±0.75% stretch (index points) | → stretch below |
 | Afternoon stretch on real option prices | `buy_stretch.py`, `day_stretch_buy_test.py` | 0 / 54; NIFTY drift real (+7 to +20 pts) but options ≈ ₹0 in 2025-26 | FAIL |
+| 5-min open scalp: side from the previous 5-min candle, exit at ±10 / 20 / 30 NIFTY pts (5 Dec) | `scalp_5m_20pts.py` | ±20: −₹129 / −₹139 a trade, ~25 trades a day = −₹2,900 / −₹3,700 a day; target hit 49% = coin flip; follow = fade = random | FAIL |
+| … same on 1-min candles (`BAR=1`), exit ±5 / 10 / 20 pts (5 Dec) | `scalp_5m_20pts.py` | −₹125 to −₹150 a trade in every version; ±5: ~210 trades a day = −₹26k to −₹29k a day; target hit 45–51% | FAIL |
 | Buy at 09:15 with a target only | `open_buy_target.py` | Loses | FAIL |
 | Opening long straddle 09:15 → 09:25 | `open_straddle.py` | Loses | FAIL |
 | Session / quote-gap / chain-mispricing scalps | `session_buy_test.py`, `quote_gap_scalp_test.py`, `chain_mispricing_deeper.py` | Deviations real but gone at the next second's prices | FAIL |
